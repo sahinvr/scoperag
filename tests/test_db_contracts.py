@@ -165,7 +165,7 @@ async def test_rls_session_rejects_invalid_iterative_scan_mode() -> None:
 
 async def test_probe_database_health_states() -> None:
     ok_fake = _FakeSession(responses=[1, "0.8.0", False, list(RLS_PROTECTED_TABLES)])
-    ok = await probe_database_health(_make_session_factory(ok_fake), "0.1.0")
+    ok = await probe_database_health(_make_session_factory(ok_fake), "0.1.1")
     assert ok.status == "ok"
     assert ok.rls_enforced is True
     assert ok.pgvector_version == "0.8.0"
@@ -174,7 +174,7 @@ async def test_probe_database_health_states() -> None:
 
     no_vec = await probe_database_health(
         _make_session_factory(_FakeSession(responses=[1, None, False, list(RLS_PROTECTED_TABLES)])),
-        "0.1.0",
+        "0.1.1",
     )
     assert no_vec.status == "degraded"
     assert no_vec.detail == "pgvector extension not installed"
@@ -183,7 +183,7 @@ async def test_probe_database_health_states() -> None:
         _make_session_factory(
             _FakeSession(responses=[1, "0.8.0", True, list(RLS_PROTECTED_TABLES)])
         ),
-        "0.1.0",
+        "0.1.1",
     )
     assert bypass.status == "degraded"
     assert bypass.rls_enforced is False
@@ -191,7 +191,7 @@ async def test_probe_database_health_states() -> None:
 
     missing_tbl = await probe_database_health(
         _make_session_factory(_FakeSession(responses=[1, "0.8.0", False, ["documents"]])),
-        "0.1.0",
+        "0.1.1",
     )
     assert missing_tbl.status == "degraded"
     assert "chunks" in (missing_tbl.detail or "")
@@ -200,7 +200,7 @@ async def test_probe_database_health_states() -> None:
         _make_session_factory(
             _FakeSession(fail_execute=OperationalError("SELECT 1", {}, Exception("conn refused")))
         ),
-        "0.1.0",
+        "0.1.1",
     )
     assert down.status == "degraded"
     assert down.db_connected is False
@@ -217,6 +217,6 @@ async def test_health_endpoint_via_http() -> None:
     assert resp.status_code == 200
     payload = resp.json()
     assert payload["status"] == "ok"
-    assert payload["version"] == "0.1.0"
+    assert payload["version"] == "0.1.1"
     assert payload["rls_enforced"] is True
     await app.state.engine.dispose()

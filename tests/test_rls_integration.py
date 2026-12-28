@@ -18,7 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engin
 from scoperag.constants import EMBEDDING_DIM, AccessLevel
 from scoperag.db.models import Chunk, Document, QueryLog
 from scoperag.db.session import create_session_factory, rls_session
-from scoperag.schemas import Principal
+from scoperag.ingest.embedder import HashTestEmbedder
+from scoperag.ingest.service import ingest_document
+from scoperag.schemas import DocumentIngestRequest, DocumentStatus, Principal
 
 APP_DB_URL = os.environ.get("SCOPERAG_TEST_DATABASE_URL")
 ADMIN_DB_URL = os.environ.get("SCOPERAG_TEST_ADMIN_DATABASE_URL")
@@ -194,3 +196,77 @@ async def test_rls_isolation_hierarchy_write_check_and_pool_reuse(
                 )
             )
             await session.flush()
+
+
+async def test_ingest_document_versioning_and_rls_live(
+    app_engine: AsyncEngine,
+    seeded_tenant_prefix: str,
+) -> None:
+    factory = create_session_factory(app_engine)
+    tenant = f"{seeded_tenant_prefix}_ver"
+    admin = Principal(sub="adm-1", tenant_id=tenant, role=AccessLevel.ADMIN)
+    eng = Principal(sub="eng-1", tenant_id=tenant, role=AccessLevel.ENGINEERING)
+    embedder = HashTestEmbedder()
+
+    req_v1 = DocumentIngestRequest(
+        logical_doc_key="policy/refund",
+        title="Refund Policy",
+        content="# Refund Window\nStandard refunds take 30 days.",
+        access_level=AccessLevel.PUBLIC,
+    )
+    async with rls_session(factory, admin) as session:
+        v1 = await ingest_document(session, admin, req_v1, embedder=embedder)
+    assert v1.version == 1
+    assert v1.no_op is False
+
+    # Identical re-ingest is an idempotent no-op.
+    async with rls_session(factory, admin) as session:
+        dup = await ingest_document(session, admin, req_v1, embedder=embedder)
+    assert dup.no_op is True
+    assert dup.document_id == v1.document_id
+
+    # Updated content atomically supersedes v1 and deactivates old chunks.
+    req_v2 = DocumentIngestRequest(
+        logical_doc_key="policy/refund",
+        title="Refund Policy",
+        content="# Refund Window\nStandard refunds take 14 days.",
+        access_level=AccessLevel.PUBLIC,
+    )
+    async with rls_session(factory, admin) as session:
+        v2 = await ingest_document(session, admin, req_v2, embedder=embedder)
+    assert v2.version == 2
+    assert v2.superseded_document_id == v1.document_id
+
+    async with rls_session(factory, admin) as session:
+        docs = (
+            (
+                await session.execute(
+                    select(Document)
+                    .where(Document.logical_doc_key == "policy/refund")
+                    .order_by(Document.version)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert [(d.version, d.status) for d in docs] == [
+            (1, DocumentStatus.SUPERSEDED.value),
+            (2, DocumentStatus.ACTIVE.value),
+        ]
+        active_chunk_doc_ids = set(
+            (await session.execute(select(Chunk.document_id).where(Chunk.is_active.is_(True))))
+            .scalars()
+            .all()
+        )
+        assert active_chunk_doc_ids == {v2.document_id}
+
+    # WITH CHECK prevents engineering from ingesting an admin document.
+    req_forbidden = DocumentIngestRequest(
+        logical_doc_key="hr/salaries",
+        title="Salaries",
+        content="# Salaries\nConfidential bands.",
+        access_level=AccessLevel.ADMIN,
+    )
+    with pytest.raises(DBAPIError):
+        async with rls_session(factory, eng) as session:
+            await ingest_document(session, eng, req_forbidden, embedder=embedder)

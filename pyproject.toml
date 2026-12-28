@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "scoperag"
-version = "0.1.0"
+version = "0.1.1"
 description = "Production-grade RBAC & version-aware hybrid RAG engine powered by PostgreSQL Row-Level Security, pgvector, FTS, and ONNX Runtime."
 readme = "README.md"
 license = { text = "MIT" }
@@ -31,6 +31,11 @@ dependencies = [
   "httpx>=0.28.0",
   "pyjwt>=2.9.0",
   "python-multipart>=0.0.12",
+  "numpy>=1.26.0",
+  "onnxruntime>=1.19.0",
+  "tokenizers>=0.20.0",
+  "huggingface-hub>=0.26.0",
+  "pypdf>=5.0.0",
 ]
 
 [project.optional-dependencies]
@@ -62,7 +67,7 @@ ignore_missing_imports = false
 mypy_path = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["pgvector.*"]
+module = ["pgvector.*", "onnxruntime.*", "tokenizers.*", "huggingface_hub.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -7,6 +7,10 @@ from enum import StrEnum
 from typing import Final
 
 EMBEDDING_DIM: Final[int] = 384
+EMBEDDING_MAX_LENGTH: Final[int] = 512
+DEFAULT_EMBEDDING_REPO_ID: Final[str] = "Xenova/bge-small-en-v1.5"
+DEFAULT_EMBEDDING_ONNX_FILE: Final[str] = "onnx/model_quantized.onnx"
+BGE_QUERY_PREFIX: Final[str] = "Represent this sentence for searching relevant passages: "
 MAX_CHUNK_TOKENS: Final[int] = 384
 CHUNK_OVERLAP_TOKENS: Final[int] = 48
 DEFAULT_RRF_K: Final[int] = 60
