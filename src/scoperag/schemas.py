@@ -102,12 +102,27 @@ class RetrievalCandidate(StrictModel):
     """Single candidate chunk with per-stage retrieval and rerank scores."""
 
     chunk: ChunkRecord
+    fts_rank: int | None = Field(default=None, ge=1)
     fts_score: float | None = None
+    vector_rank: int | None = Field(default=None, ge=1)
     vector_score: float | None = None
     rrf_score: float | None = None
     rerank_logit: float | None = None
     rerank_prob: float | None = Field(default=None, ge=0.0, le=1.0)
     final_rank: int = Field(ge=1)
+
+
+class RetrievalResult(StrictModel):
+    """Full retrieval trace returned by the hybrid PostgreSQL retriever."""
+
+    query: str
+    mode: RetrievalMode
+    candidates: list[RetrievalCandidate] = Field(default_factory=list)
+    latencies_ms: StageLatenciesMs
+    fts_hits: int = Field(ge=0)
+    vector_hits: int = Field(ge=0)
+    fused_candidates: int = Field(ge=0)
+    reranked_candidates: int = Field(ge=0)
 
 
 class StageLatenciesMs(StrictModel):

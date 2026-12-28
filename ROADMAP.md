@@ -4,8 +4,8 @@ ScopeRAG ships sequentially with atomic, verified patch releases. **All core pro
 
 ## Active Status
 
-- **Current version:** `v0.1.1`
-- **Next version:** `v0.1.2` (Hybrid Retrieval, ONNX Reranker & RLS Proof)
+- **Current version:** `v0.1.2`
+- **Next version:** `v0.1.3` (JWT Auth, Grounded SSE Streaming & Guardrails)
 - **Target completion:** `v0.1.6` (Complete, deployed, benchmarked production release)
 
 ## Sequential Release Tracker
@@ -14,7 +14,7 @@ ScopeRAG ships sequentially with atomic, verified patch releases. **All core pro
 | :--- | :--- | :--- | :--- | :--- |
 | **`v0.1.0`** | Foundation, PostgreSQL 16 + `pgvector` Schema, RLS & CI | Repo scaffold, strict Pydantic v2 contracts, Alembic migration with `FORCE ROW LEVEL SECURITY` (`USING` + `WITH CHECK`) across `documents`, `chunks`, `query_logs`, partial HNSW + GIN `tsvector`, `rls_session` (`set_config(..., true)` + `hnsw.iterative_scan`), `/health`, Dockerfile, Docker Compose, GitHub Actions CI | Done | 20 passed, 2 PG integration skipped (CI live), 97.75% cov, `ruff` + `mypy --strict` green |
 | **`v0.1.1`** | Structure-Aware Ingestion, Versioning & ONNX Embedding | MD/TXT/PDF (`pypdf`) parser, `<=384`-token breadcrumb chunker (code/table-safe), atomic `SHA-256` idempotent `v1 → v2` versioning, `Xenova/bge-small-en-v1.5` quantized ONNX embedder (CLS pooling + L2 norm, `HF_HUB_OFFLINE=1` tests) | Done | 40 passed, 3 PG integration live in CI, 94.44% cov, `ruff` + `mypy --strict` green; live ONNX BGE-small `delta=+0.2329`, `q_norm=1.00000`, `peak_rss=163.2 MB`; pre-`v0.1.2` review hardened (`PASS`) |
-| **`v0.1.2`** | Hybrid Retrieval, ONNX Reranker & RLS Proof | `pgvector` HNSW + `PG FTS (tsvector)` + RRF (`k=60`), `Xenova/ms-marco-MiniLM-L-6-v2` quantized ONNX reranker (sigmoid prob), `RetrievalTrace`, connection-pool & 0% RBAC leak integration tests | Planned | — |
+| **`v0.1.2`** | Hybrid Retrieval, ONNX Reranker & RLS Proof | `pgvector` HNSW + `PG FTS (tsvector)` + RRF (`k=60`), `Xenova/ms-marco-MiniLM-L-6-v2` quantized ONNX reranker (sigmoid prob), `RetrievalResult` trace, connection-pool & 0% RBAC leak integration tests | Done | 48 passed, 4 PG integration live in CI, 93.66% cov, `ruff` + `mypy --strict` green; combined ONNX (`bge-small` + `MiniLM`) `rerank_rel=0.9904` vs `rerank_irr=0.0000` (`delta=+0.9903`), `combined_peak_rss=196.5 MB` |
 | **`v0.1.3`** | JWT Auth, Grounded SSE Streaming & Guardrails | HS256 JWT middleware (`Principal → SET LOCAL`), `/v1/query` JSON + SSE (`sources → token → done`), `[1][2]` citation check, `dev`-calibrated abstention gate, pluggable `httpx` LLM (`gemini` / `openai_compat` / `extractive`), IP rate limit & daily quota | Planned | — |
 | **`v0.1.4`** | BEIR Benchmark & `VeriDiff` CI Gate | External `BEIR SciFact + NFCorpus` 4-way ablation (`NFCorpus dev` calibration, optional cached `FiQA`), separate 18-doc / 50-case Enterprise suite (RBAC, versions, exact codes, abstention), offline `VeriDiff` faithfulness/contradiction CI gate | Planned | — |
 | **`v0.1.5`** | Zero-Node Split-Pane Web UI & Demo Corpus | Embedded HTML/CSS/JS UI with demo JWT role switcher (opt-in `SCOPERAG_DEMO_MODE`), streaming answer + clickable `[1][2]` sources, Retrieval Inspector (FTS/Vector/RRF/Rerank scores & latency), 1-click scenarios | Planned | — |

@@ -18,7 +18,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_version: str = "0.1.1"
+    app_version: str = "0.1.2"
     database_url: str = "postgresql+asyncpg://scoperag_app:scoperag_app_dev@localhost:5432/scoperag"
     admin_database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/scoperag"
 

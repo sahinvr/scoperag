@@ -20,7 +20,9 @@ from scoperag.db.models import Chunk, Document, QueryLog
 from scoperag.db.session import create_session_factory, rls_session
 from scoperag.ingest.embedder import HashTestEmbedder
 from scoperag.ingest.service import ingest_document
-from scoperag.schemas import DocumentIngestRequest, DocumentStatus, Principal
+from scoperag.retrieval.reranker import LexicalTestReranker
+from scoperag.retrieval.retriever import retrieve
+from scoperag.schemas import DocumentIngestRequest, DocumentStatus, Principal, RetrievalMode
 
 APP_DB_URL = os.environ.get("SCOPERAG_TEST_DATABASE_URL")
 ADMIN_DB_URL = os.environ.get("SCOPERAG_TEST_ADMIN_DATABASE_URL")
@@ -270,3 +272,147 @@ async def test_ingest_document_versioning_and_rls_live(
     with pytest.raises(DBAPIError):
         async with rls_session(factory, eng) as session:
             await ingest_document(session, eng, req_forbidden, embedder=embedder)
+
+
+async def test_hybrid_retrieval_rls_zero_leakage_and_version_exclusion_live(
+    app_engine: AsyncEngine,
+    seeded_tenant_prefix: str,
+) -> None:
+    factory = create_session_factory(app_engine)
+    tenant_a = f"{seeded_tenant_prefix}_ret_a"
+    tenant_b = f"{seeded_tenant_prefix}_ret_b"
+
+    a_pub = Principal(sub="u-pub", tenant_id=tenant_a, role=AccessLevel.PUBLIC)
+    a_eng = Principal(sub="u-eng", tenant_id=tenant_a, role=AccessLevel.ENGINEERING)
+    a_adm = Principal(sub="u-adm", tenant_id=tenant_a, role=AccessLevel.ADMIN)
+    b_adm = Principal(sub="b-adm", tenant_id=tenant_b, role=AccessLevel.ADMIN)
+
+    embedder = HashTestEmbedder()
+    reranker = LexicalTestReranker()
+
+    # Ingest v1 (30 days) then supersede with v2 (14 days).
+    async with rls_session(factory, a_adm) as session:
+        await ingest_document(
+            session,
+            a_adm,
+            DocumentIngestRequest(
+                logical_doc_key="policy/refund",
+                title="Refund Policy",
+                content="# Refund Policy\nCustomers receive a full refund within 30 days.",
+                access_level=AccessLevel.PUBLIC,
+            ),
+            embedder=embedder,
+        )
+    async with rls_session(factory, a_adm) as session:
+        await ingest_document(
+            session,
+            a_adm,
+            DocumentIngestRequest(
+                logical_doc_key="policy/refund",
+                title="Refund Policy",
+                content="# Refund Policy\nCustomers receive a full refund within 14 days.",
+                access_level=AccessLevel.PUBLIC,
+            ),
+            embedder=embedder,
+        )
+    async with rls_session(factory, a_adm) as session:
+        await ingest_document(
+            session,
+            a_adm,
+            DocumentIngestRequest(
+                logical_doc_key="runbook/payments",
+                title="Payments Runbook",
+                content="# ERR-4092\nWhen ERR-4092 fires, drain the dead letter queue first.",
+                access_level=AccessLevel.ENGINEERING,
+            ),
+            embedder=embedder,
+        )
+    async with rls_session(factory, a_adm) as session:
+        await ingest_document(
+            session,
+            a_adm,
+            DocumentIngestRequest(
+                logical_doc_key="hr/compensation",
+                title="Compensation Bands",
+                content="# Executive Pay\nSenior engineer salary band ranges are confidential.",
+                access_level=AccessLevel.ADMIN,
+            ),
+            embedder=embedder,
+        )
+    async with rls_session(factory, b_adm) as session:
+        await ingest_document(
+            session,
+            b_adm,
+            DocumentIngestRequest(
+                logical_doc_key="policy/tenant_b",
+                title="Tenant B Policy",
+                content="# Refund Policy\nTenant B refund salary band ERR-4092.",
+                access_level=AccessLevel.PUBLIC,
+            ),
+            embedder=embedder,
+        )
+
+    # 1. Version exclusion: searching for superseded "30 days" NEVER returns v1.
+    async with rls_session(factory, a_pub) as session:
+        for mode in (
+            RetrievalMode.FTS,
+            RetrievalMode.VECTOR,
+            RetrievalMode.HYBRID,
+            RetrievalMode.HYBRID_RERANK,
+        ):
+            res = await retrieve(
+                session,
+                "refund 30 days",
+                mode=mode,
+                top_k=5,
+                embedder=embedder,
+                reranker=reranker,
+            )
+            assert all(c.chunk.access_level is AccessLevel.PUBLIC for c in res.candidates)
+            assert all(c.chunk.logical_doc_key != "policy/tenant_b" for c in res.candidates)
+            for cand in res.candidates:
+                if cand.chunk.logical_doc_key == "policy/refund":
+                    assert cand.chunk.version == 2
+                    assert "14 days" in cand.chunk.content
+                    assert "30 days" not in cand.chunk.content
+
+    # 2. Engineering exact code match (ERR-4092) ranks runbook #1 with zero admin leak.
+    async with rls_session(factory, a_eng) as session:
+        fts_res = await retrieve(session, "ERR-4092", mode=RetrievalMode.FTS, top_k=5)
+        assert fts_res.candidates[0].chunk.logical_doc_key == "runbook/payments"
+        assert all(c.chunk.access_level is not AccessLevel.ADMIN for c in fts_res.candidates)
+
+        rr_res = await retrieve(
+            session,
+            "ERR-4092",
+            mode=RetrievalMode.HYBRID_RERANK,
+            top_k=5,
+            embedder=embedder,
+            reranker=reranker,
+        )
+        assert rr_res.candidates[0].chunk.logical_doc_key == "runbook/payments"
+        assert all(c.chunk.access_level is not AccessLevel.ADMIN for c in rr_res.candidates)
+
+    # 3. Pool reuse (pool_size=1): admin sees hr/compensation, immediately followed by public -> 0!
+    async with rls_session(factory, a_adm) as session:
+        adm_res = await retrieve(
+            session,
+            "salary band",
+            mode=RetrievalMode.HYBRID_RERANK,
+            top_k=5,
+            embedder=embedder,
+            reranker=reranker,
+        )
+        assert any(c.chunk.logical_doc_key == "hr/compensation" for c in adm_res.candidates)
+
+    async with rls_session(factory, a_pub) as session:
+        pub_res = await retrieve(
+            session,
+            "salary band",
+            mode=RetrievalMode.HYBRID_RERANK,
+            top_k=5,
+            embedder=embedder,
+            reranker=reranker,
+        )
+        assert all(c.chunk.access_level is AccessLevel.PUBLIC for c in pub_res.candidates)
+        assert not any(c.chunk.logical_doc_key == "hr/compensation" for c in pub_res.candidates)
