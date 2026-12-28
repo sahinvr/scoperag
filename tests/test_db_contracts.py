@@ -217,6 +217,6 @@ async def test_health_endpoint_via_http() -> None:
     assert resp.status_code == 200
     payload = resp.json()
     assert payload["status"] == "ok"
-    assert payload["version"] == "0.1.4"
+    assert payload["version"] == "0.1.5"
     assert payload["rls_enforced"] is True
     await app.state.engine.dispose()

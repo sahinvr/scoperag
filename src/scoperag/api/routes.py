@@ -6,8 +6,19 @@ import threading
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 from fastapi.responses import StreamingResponse
+from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
 
 from scoperag.api.auth import (
@@ -20,6 +31,7 @@ from scoperag.api.auth import (
 from scoperag.api.limits import DailyQuotaTracker, SlidingWindowRateLimiter
 from scoperag.config import Settings
 from scoperag.constants import AccessLevel
+from scoperag.db.models import Chunk, Document
 from scoperag.db.session import rls_session
 from scoperag.generation.providers import LLMProvider, create_llm_provider
 from scoperag.generation.service import run_query, stream_query
@@ -32,6 +44,9 @@ from scoperag.schemas import (
     DemoTokensResponse,
     DocumentIngestRequest,
     DocumentIngestResponse,
+    DocumentListItem,
+    DocumentListResponse,
+    DocumentStatus,
     Principal,
     QueryRequest,
     QueryResponse,
@@ -151,6 +166,61 @@ async def issue_demo_tokens(request: Request) -> DemoTokensResponse:
         tenant_id=settings.demo_tenant_id,
         read_only=settings.demo_read_only,
         tokens=items,
+    )
+
+
+@router.get("/documents", response_model=DocumentListResponse)
+async def list_documents(
+    request: Request,
+    include_superseded: bool = Query(default=False),
+    auth: AuthContext = Depends(get_auth_context),  # noqa: B008
+) -> DocumentListResponse:
+    """List documents visible to the caller's principal under PostgreSQL RLS."""
+    settings: Settings = request.app.state.settings
+    _enforce_rate_limit(request)
+
+    stmt = (
+        select(Document, func.count(Chunk.id))
+        .outerjoin(Chunk, Chunk.document_id == Document.id)
+        .group_by(Document.id)
+        .order_by(Document.logical_doc_key.asc(), Document.version.desc())
+    )
+    if not include_superseded:
+        stmt = stmt.where(Document.status == DocumentStatus.ACTIVE.value)
+
+    async with rls_session(
+        request.app.state.session_factory,
+        auth.principal,
+        iterative_scan=settings.hnsw_iterative_scan,
+    ) as session:
+        rows = (await session.execute(stmt)).all()
+
+    items: list[DocumentListItem] = []
+    active_count = 0
+    for doc, chunk_count in rows:
+        doc_status = DocumentStatus(doc.status)
+        if doc_status is DocumentStatus.ACTIVE:
+            active_count += 1
+        items.append(
+            DocumentListItem(
+                document_id=doc.id,
+                logical_doc_key=doc.logical_doc_key,
+                title=doc.title,
+                version=doc.version,
+                status=doc_status,
+                access_level=AccessLevel(doc.access_level),
+                source_format=doc.source_format,
+                chunk_count=int(chunk_count),
+            )
+        )
+
+    return DocumentListResponse(
+        tenant_id=auth.principal.tenant_id,
+        role=auth.principal.role,
+        allowed_access_levels=list(auth.principal.allowed_access_levels),
+        active_count=active_count,
+        total_count=len(items),
+        documents=items,
     )
 
 

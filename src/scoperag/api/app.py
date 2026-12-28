@@ -19,6 +19,7 @@ from scoperag.generation.providers import LLMProvider
 from scoperag.ingest.embedder import EmbeddingProvider
 from scoperag.retrieval.reranker import RerankerProvider
 from scoperag.schemas import HealthResponse
+from scoperag.ui.routes import router as ui_router
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +143,7 @@ def create_app(
             resolved_settings.app_version,
         )
 
+    app.include_router(ui_router)
     app.include_router(v1_router)
 
     return app

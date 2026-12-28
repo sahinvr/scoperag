@@ -203,3 +203,27 @@ class DemoTokensResponse(StrictModel):
     tenant_id: str
     read_only: bool
     tokens: list[DemoTokenItem]
+
+
+class DocumentListItem(StrictModel):
+    """Summary metadata for a single RLS-visible document version."""
+
+    document_id: UUID
+    logical_doc_key: str
+    title: str
+    version: int = Field(ge=1)
+    status: DocumentStatus
+    access_level: AccessLevel
+    source_format: str
+    chunk_count: int = Field(ge=0)
+
+
+class DocumentListResponse(StrictModel):
+    """RLS-filtered catalog of documents visible to the caller's principal."""
+
+    tenant_id: str
+    role: AccessLevel
+    allowed_access_levels: list[str]
+    active_count: int = Field(ge=0)
+    total_count: int = Field(ge=0)
+    documents: list[DocumentListItem] = Field(default_factory=list)

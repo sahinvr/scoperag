@@ -3,6 +3,6 @@
 from scoperag.constants import AccessLevel
 from scoperag.schemas import Principal
 
-__version__ = "0.1.4"
+__version__ = "0.1.5"
 
 __all__ = ["AccessLevel", "Principal", "__version__"]

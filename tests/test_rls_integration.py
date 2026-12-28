@@ -613,3 +613,61 @@ async def test_enterprise_corpus_50_cases_live_postgres(
     assert rbac_leaks == 0, f"Detected {rbac_leaks} RBAC leaks in live PostgreSQL!"
     assert version_leaks == 0, f"Detected {version_leaks} superseded v1 leaks!"
     assert exact_code_hits == 10, f"Expected 10/10 exact code hits, got {exact_code_hits}/10!"
+
+
+async def test_demo_seed_and_documents_rls_live_postgres(
+    app_engine: AsyncEngine,
+    seeded_tenant_prefix: str,
+) -> None:
+    from httpx import ASGITransport, AsyncClient
+
+    from scoperag.api.app import create_app
+    from scoperag.api.auth import create_access_token
+    from scoperag.config import Settings
+    from scoperag.demo import seed_demo_corpus
+
+    factory = create_session_factory(app_engine)
+    tenant = f"{seeded_tenant_prefix}_demo"
+    embedder = HashTestEmbedder()
+
+    first = await seed_demo_corpus(factory, tenant_id=tenant, embedder=embedder)
+    assert first.logical_docs_total == 18
+    assert first.versions_ingested == 21
+    assert first.logical_docs_skipped == 0
+
+    second = await seed_demo_corpus(factory, tenant_id=tenant, embedder=embedder)
+    assert second.logical_docs_total == 18
+    assert second.versions_ingested == 0
+    assert second.logical_docs_skipped == 18
+
+    settings = Settings(
+        jwt_secret="integration-test-jwt-secret-min-32-bytes",
+        demo_mode=True,
+        demo_tenant_id=tenant,
+    )
+    app = create_app(settings=settings, engine=app_engine, embedder=embedder)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for role, expected_active, expected_total in (
+            (AccessLevel.PUBLIC, 7, 9),
+            (AccessLevel.ENGINEERING, 13, 16),
+            (AccessLevel.ADMIN, 18, 21),
+        ):
+            token = create_access_token(
+                Principal(sub=f"cat-{role.value}", tenant_id=tenant, role=role),
+                secret=settings.jwt_secret,
+                algorithm=settings.jwt_algorithm,
+            )
+            headers = {"Authorization": f"Bearer {token}"}
+
+            active_resp = await client.get("/v1/documents", headers=headers)
+            assert active_resp.status_code == 200
+            active_data = active_resp.json()
+            assert active_data["active_count"] == expected_active
+            assert active_data["total_count"] == expected_active
+
+            all_resp = await client.get("/v1/documents?include_superseded=true", headers=headers)
+            assert all_resp.status_code == 200
+            all_data = all_resp.json()
+            assert all_data["active_count"] == expected_active
+            assert all_data["total_count"] == expected_total

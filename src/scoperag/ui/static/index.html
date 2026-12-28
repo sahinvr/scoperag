@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script nonce="__CSP_NONCE__">try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
+  <title>ScopeRAG — RBAC &amp; Version-Aware Hybrid RAG</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script type="module" nonce="__CSP_NONCE__" src="/static/app.js"></script>
+</head>
+<body>
+  <a href="#query-input" class="skip-link visually-hidden">Skip to query input</a>
+
+  <header class="topbar">
+    <div class="brand-group">
+      <img src="/static/favicon.svg" alt="" width="28" height="28" class="brand-mark">
+      <div class="brand-text">
+        <h1>ScopeRAG</h1>
+        <p class="brand-subtitle">PostgreSQL RLS, pgvector, FTS &amp; ONNX reranking</p>
+      </div>
+    </div>
+
+    <fieldset class="role-switcher" aria-label="Active demo role">
+      <legend class="visually-hidden">Switch active access role</legend>
+      <button type="button" class="role-btn" data-role="public" aria-pressed="true">Public</button>
+      <button type="button" class="role-btn" data-role="engineering" aria-pressed="false">Engineering</button>
+      <button type="button" class="role-btn" data-role="admin" aria-pressed="false">Admin</button>
+    </fieldset>
+
+    <div class="header-actions">
+      <button type="button" id="corpus-btn" class="ghost-btn">
+        Authorized corpus (<span id="corpus-count">—</span>)
+      </button>
+      <button type="button" id="auth-btn" class="ghost-btn" hidden>
+        Set token
+      </button>
+      <div id="health-pill" class="health-pill" data-state="loading">
+        <span class="health-dot" aria-hidden="true"></span>
+        <span id="health-label">Checking RLS</span>
+      </div>
+      <button type="button" id="theme-toggle" class="icon-btn" aria-label="Toggle color theme">
+        <svg class="icon-sun" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+        </svg>
+        <svg class="icon-moon" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"></path>
+        </svg>
+        <span class="visually-hidden theme-label-to-dark">Switch to dark theme</span>
+        <span class="visually-hidden theme-label-to-light">Switch to light theme</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="rls-strip" id="rls-strip">
+    <span class="rls-strip-label">Database security boundary</span>
+    <span class="rls-scope-value" id="rls-scope-text">Tenant demo: public</span>
+    <span class="rls-mode-note" id="mode-note">Initializing session</span>
+  </div>
+
+  <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <main class="workspace">
+    <section class="query-pane" aria-labelledby="query-heading">
+      <div class="pane-head">
+        <h2 id="query-heading">Grounded query</h2>
+        <span class="pane-meta" id="active-role-badge" data-role="public">role: public</span>
+      </div>
+
+      <div class="scenarios" aria-label="Example scenarios">
+        <button type="button" class="scenario-btn" data-prompt="What is the Senior Software Engineer L5 salary band?">
+          <span class="scenario-title">RBAC trap</span>
+          <span class="scenario-desc">Query admin compensation bands as current role</span>
+        </button>
+        <button type="button" class="scenario-btn" data-prompt="What is the standard customer refund window and processing time?">
+          <span class="scenario-title">Version v1 to v2</span>
+          <span class="scenario-desc">Verify superseded 30-day policy is excluded</span>
+        </button>
+        <button type="button" class="scenario-btn" data-prompt="How do I mitigate alert ERR-4092 in the payments queue?">
+          <span class="scenario-title">Exact code ERR-4092</span>
+          <span class="scenario-desc">Test hybrid lexical and semantic retrieval</span>
+        </button>
+        <button type="button" class="scenario-btn" data-prompt="What is the orbital period of Saturn's moon Titan?">
+          <span class="scenario-title">Out-of-scope abstention</span>
+          <span class="scenario-desc">Trigger low-confidence reranker gate</span>
+        </button>
+      </div>
+
+      <form id="query-form" class="query-form">
+        <label for="query-input" class="field-label">Question</label>
+        <textarea
+          id="query-input"
+          name="query"
+          rows="3"
+          maxlength="2000"
+          required
+          placeholder="Ask about NovaCloud policies, runbooks, or specs…"
+        ></textarea>
+
+        <div class="form-controls">
+          <div class="select-group">
+            <label for="mode-select">Retrieval mode</label>
+            <select id="mode-select" name="mode">
+              <option value="hybrid_rerank" selected>Hybrid + ONNX rerank</option>
+              <option value="hybrid">Hybrid RRF only</option>
+              <option value="vector">Vector (pgvector)</option>
+              <option value="fts">Lexical (PG FTS)</option>
+            </select>
+          </div>
+
+          <div class="select-group">
+            <label for="topk-select">Top K</label>
+            <select id="topk-select" name="top_k">
+              <option value="3">3</option>
+              <option value="5" selected>5</option>
+              <option value="8">8</option>
+            </select>
+          </div>
+
+          <div class="submit-group">
+            <button type="submit" id="run-btn" class="primary-btn">Run query</button>
+            <button type="button" id="stop-btn" class="secondary-btn" hidden>Stop</button>
+          </div>
+        </div>
+      </form>
+
+      <div id="error-banner" class="error-banner" role="alert" hidden></div>
+
+      <article id="answer-card" class="answer-card" aria-labelledby="answer-heading">
+        <div class="answer-head">
+          <h3 id="answer-heading">Answer</h3>
+          <span id="stream-badge" class="stream-badge" hidden>Streaming</span>
+        </div>
+
+        <div id="abstain-banner" class="abstain-banner" hidden>
+          <strong class="abstain-title">Abstained — insufficient authorized evidence</strong>
+          <p id="abstain-reason" class="abstain-reason"></p>
+        </div>
+
+        <div id="answer-body" class="answer-body">
+          <p class="empty-hint">Select a scenario above or enter a question to inspect how PostgreSQL Row-Level Security, atomic versioning, and ONNX reranking shape the answer.</p>
+        </div>
+
+        <footer id="trace-footer" class="trace-footer" hidden>
+          <span class="trace-item">Trace: <code id="trace-id">—</code></span>
+          <span class="trace-item">Provider: <code id="provider-used">—</code></span>
+          <span class="trace-item" id="citation-check">Citations: —</span>
+        </footer>
+      </article>
+    </section>
+
+    <aside class="inspector-pane" aria-label="Retrieval inspector">
+      <div class="pane-head">
+        <h2>Retrieval inspector</h2>
+        <span class="pane-meta" id="candidate-summary">No run yet</span>
+      </div>
+
+      <div id="latency-panel" class="latency-panel" hidden>
+        <div class="latency-head">
+          <span>Stage latency</span>
+          <strong id="latency-total">0 ms</strong>
+        </div>
+        <div class="latency-bar" aria-hidden="true">
+          <span class="seg seg-embed" id="bar-embed"></span>
+          <span class="seg seg-search" id="bar-search"></span>
+          <span class="seg seg-rerank" id="bar-rerank"></span>
+          <span class="seg seg-llm" id="bar-llm"></span>
+        </div>
+        <dl class="latency-legend">
+          <div><dt><span class="swatch seg-embed" aria-hidden="true"></span>Embed</dt><dd id="lat-embed">0 ms</dd></div>
+          <div><dt><span class="swatch seg-search" aria-hidden="true"></span>Search</dt><dd id="lat-search">0 ms</dd></div>
+          <div><dt><span class="swatch seg-rerank" aria-hidden="true"></span>Rerank</dt><dd id="lat-rerank">0 ms</dd></div>
+          <div><dt><span class="swatch seg-llm" aria-hidden="true"></span>LLM</dt><dd id="lat-llm">0 ms</dd></div>
+        </dl>
+      </div>
+
+      <ol id="candidate-list" class="candidate-list">
+        <li class="empty-inspector">
+          Retrieved chunks, per-stage ranks (Vector, PG FTS, RRF), and reranker probabilities appear here after running a query.
+        </li>
+      </ol>
+    </aside>
+  </main>
+
+  <dialog id="corpus-dialog" class="modal-dialog" aria-labelledby="corpus-dialog-title">
+    <div class="dialog-head">
+      <div>
+        <h2 id="corpus-dialog-title">Authorized corpus</h2>
+        <p id="corpus-dialog-subtitle" class="dialog-subtitle">Rows returned by PostgreSQL RLS for the active role.</p>
+      </div>
+      <button type="button" class="secondary-btn" data-close-dialog="corpus-dialog">Close</button>
+    </div>
+    <div class="table-wrap">
+      <table class="corpus-table">
+        <caption class="visually-hidden">Documents visible under current Row-Level Security policy</caption>
+        <thead>
+          <tr>
+            <th scope="col">Document</th>
+            <th scope="col">Logical key</th>
+            <th scope="col">Version</th>
+            <th scope="col">Status</th>
+            <th scope="col">Access</th>
+            <th scope="col">Chunks</th>
+          </tr>
+        </thead>
+        <tbody id="corpus-tbody"></tbody>
+      </table>
+    </div>
+  </dialog>
+
+  <dialog id="auth-dialog" class="modal-dialog auth-dialog" aria-labelledby="auth-dialog-title">
+    <div class="dialog-head">
+      <h2 id="auth-dialog-title">Provide Bearer JWT</h2>
+      <button type="button" class="secondary-btn" data-close-dialog="auth-dialog">Close</button>
+    </div>
+    <form id="auth-form" class="auth-form">
+      <label for="jwt-input" class="field-label">Access token (kept in memory only)</label>
+      <textarea id="jwt-input" rows="4" placeholder="Paste signed HS256 JWT…" required></textarea>
+      <div class="dialog-actions">
+        <button type="submit" class="primary-btn">Use token</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
