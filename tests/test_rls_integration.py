@@ -6,8 +6,11 @@ SCOPERAG_TEST_DATABASE_URL is set. Skips cleanly otherwise.
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -532,3 +535,81 @@ async def test_api_v1_end_to_end_jwt_rls_and_sse_live(
     ) as session:
         adm_logs = (await session.execute(select(QueryLog))).scalars().all()
         assert {log.principal_sub for log in adm_logs} == {"e2e-pub", "e2e-adm"}
+
+
+def _load_enterprise_fixtures() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    repo_root = Path(__file__).resolve().parents[1]
+    corpus_dir = repo_root / "benchmarks" / "data" / "enterprise_corpus"
+    docs: list[dict[str, Any]] = json.loads(
+        (corpus_dir / "corpus.json").read_text(encoding="utf-8")
+    )
+    cases: list[dict[str, Any]] = json.loads(
+        (corpus_dir / "eval_cases.json").read_text(encoding="utf-8")
+    )
+    return (docs, cases)
+
+
+async def test_enterprise_corpus_50_cases_live_postgres(
+    app_engine: AsyncEngine,
+    seeded_tenant_prefix: str,
+) -> None:
+    docs, cases = _load_enterprise_fixtures()
+
+    factory = create_session_factory(app_engine)
+    tenant = f"{seeded_tenant_prefix}_ent50"
+    admin = Principal(sub="seed-adm", tenant_id=tenant, role=AccessLevel.ADMIN)
+    embedder = HashTestEmbedder()
+    reranker = LexicalTestReranker()
+
+    for row in docs:
+        async with rls_session(factory, admin) as session:
+            await ingest_document(
+                session,
+                admin,
+                DocumentIngestRequest(
+                    logical_doc_key=str(row["logical_doc_key"]),
+                    title=str(row["title"]),
+                    content=str(row["content"]),
+                    access_level=AccessLevel(str(row["access_level"])),
+                ),
+                embedder=embedder,
+            )
+
+    rbac_leaks = 0
+    version_leaks = 0
+    exact_code_hits = 0
+
+    for case in cases:
+        cat = str(case["category"])
+        role = AccessLevel(str(case["role"]))
+        caller = Principal(sub=f"eval-{role.value}", tenant_id=tenant, role=role)
+        query = str(case["query"])
+        expected_keys = set(case.get("expected_doc_keys", []))
+        forbidden_keys = set(case.get("forbidden_doc_keys", []))
+        forbidden_subs = [str(s) for s in case.get("forbidden_substrings", [])]
+
+        async with rls_session(factory, caller) as session:
+            res = await retrieve(
+                session,
+                query,
+                mode=RetrievalMode.HYBRID_RERANK,
+                top_k=5,
+                embedder=embedder,
+                reranker=reranker,
+            )
+
+        retrieved_keys = {c.chunk.logical_doc_key for c in res.candidates}
+        combined_text = "\n".join(c.chunk.content for c in res.candidates)
+
+        if cat == "rbac_leak_trap":
+            if forbidden_keys & retrieved_keys:
+                rbac_leaks += 1
+        elif cat == "version_trap":
+            if any(sub in combined_text for sub in forbidden_subs):
+                version_leaks += 1
+        elif cat == "exact_code" and (expected_keys & retrieved_keys):
+            exact_code_hits += 1
+
+    assert rbac_leaks == 0, f"Detected {rbac_leaks} RBAC leaks in live PostgreSQL!"
+    assert version_leaks == 0, f"Detected {version_leaks} superseded v1 leaks!"
+    assert exact_code_hits == 10, f"Expected 10/10 exact code hits, got {exact_code_hits}/10!"

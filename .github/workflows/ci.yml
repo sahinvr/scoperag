@@ -63,7 +63,7 @@ jobs:
           ruff format --check .
 
       - name: Strict type check
-        run: mypy src tests
+        run: mypy src tests benchmarks
 
       - name: Run unit and live PostgreSQL RLS integration tests
         env:

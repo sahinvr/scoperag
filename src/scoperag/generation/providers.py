@@ -13,7 +13,7 @@ import httpx
 from scoperag.config import Settings
 from scoperag.schemas import RetrievalCandidate
 
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+_SENTENCE_SPLIT_RE = re.compile(r"(?<!\b\d)(?<!\b\d\d)(?<=[.!?])\s+")
 _WORD_RE = re.compile(r"[a-z0-9][a-z0-9_-]*")
 
 

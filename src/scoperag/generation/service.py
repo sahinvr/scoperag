@@ -6,12 +6,15 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from scoperag.api.limits import DailyQuotaTracker
 from scoperag.db.models import QueryLog
+
+if TYPE_CHECKING:
+    from scoperag.api.limits import DailyQuotaTracker
 from scoperag.db.session import rls_session
 from scoperag.generation.citations import (
     build_citations,

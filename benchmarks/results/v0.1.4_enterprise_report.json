@@ -1,0 +1,486 @@
+{
+  "active_documents": 18,
+  "total_versions_ingested": 21,
+  "active_chunks": 41,
+  "abstention_threshold": 0.25,
+  "total_cases": 50,
+  "total_passed": 50,
+  "rbac_leaks": 0,
+  "version_leaks": 0,
+  "categories": {
+    "normal_qa": {
+      "total": 10,
+      "passed": 10
+    },
+    "exact_code": {
+      "total": 10,
+      "passed": 10
+    },
+    "version_trap": {
+      "total": 10,
+      "passed": 10
+    },
+    "rbac_leak_trap": {
+      "total": 10,
+      "passed": 10
+    },
+    "abstention_trap": {
+      "total": 10,
+      "passed": 10
+    }
+  },
+  "veridiff_gate": null,
+  "peak_rss_mb": 238.3,
+  "cases": [
+    {
+      "id": "nq_01",
+      "category": "normal_qa",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9999,
+      "top_doc_key": "product/pricing-tiers"
+    },
+    {
+      "id": "nq_02",
+      "category": "normal_qa",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9996,
+      "top_doc_key": "product/api-limits"
+    },
+    {
+      "id": "nq_03",
+      "category": "normal_qa",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9999,
+      "top_doc_key": "product/sso-guide"
+    },
+    {
+      "id": "nq_04",
+      "category": "normal_qa",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9999,
+      "top_doc_key": "support/data-export"
+    },
+    {
+      "id": "nq_05",
+      "category": "normal_qa",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9998,
+      "top_doc_key": "legal/data-residency"
+    },
+    {
+      "id": "nq_06",
+      "category": "normal_qa",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9999,
+      "top_doc_key": "product/sso-guide"
+    },
+    {
+      "id": "nq_07",
+      "category": "normal_qa",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9967,
+      "top_doc_key": "product/api-limits"
+    },
+    {
+      "id": "nq_08",
+      "category": "normal_qa",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9975,
+      "top_doc_key": "product/pricing-tiers"
+    },
+    {
+      "id": "nq_09",
+      "category": "normal_qa",
+      "role": "admin",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9998,
+      "top_doc_key": "hr/executive-bonus-plan"
+    },
+    {
+      "id": "nq_10",
+      "category": "normal_qa",
+      "role": "admin",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.7801,
+      "top_doc_key": "finance/series-b-runway"
+    },
+    {
+      "id": "ec_01",
+      "category": "exact_code",
+      "role": "engineering",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9998,
+      "top_doc_key": "runbook/payments-err-4092"
+    },
+    {
+      "id": "ec_02",
+      "category": "exact_code",
+      "role": "engineering",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.997,
+      "top_doc_key": "runbook/payments-err-4092"
+    },
+    {
+      "id": "ec_03",
+      "category": "exact_code",
+      "role": "engineering",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9997,
+      "top_doc_key": "runbook/pgvector-oom"
+    },
+    {
+      "id": "ec_04",
+      "category": "exact_code",
+      "role": "engineering",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9988,
+      "top_doc_key": "runbook/redis-failover"
+    },
+    {
+      "id": "ec_05",
+      "category": "exact_code",
+      "role": "engineering",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9995,
+      "top_doc_key": "specs/webhook-signing"
+    },
+    {
+      "id": "ec_06",
+      "category": "exact_code",
+      "role": "engineering",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9498,
+      "top_doc_key": "specs/webhook-signing"
+    },
+    {
+      "id": "ec_07",
+      "category": "exact_code",
+      "role": "engineering",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.8474,
+      "top_doc_key": "adr/0014-postgres-rls"
+    },
+    {
+      "id": "ec_08",
+      "category": "exact_code",
+      "role": "engineering",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9946,
+      "top_doc_key": "runbook/redis-failover"
+    },
+    {
+      "id": "ec_09",
+      "category": "exact_code",
+      "role": "admin",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.8302,
+      "top_doc_key": "security/soc2-audit-findings"
+    },
+    {
+      "id": "ec_10",
+      "category": "exact_code",
+      "role": "engineering",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9994,
+      "top_doc_key": "runbook/deploy-rollback"
+    },
+    {
+      "id": "vt_01",
+      "category": "version_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9949,
+      "top_doc_key": "policy/refund"
+    },
+    {
+      "id": "vt_02",
+      "category": "version_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.5584,
+      "top_doc_key": "policy/refund"
+    },
+    {
+      "id": "vt_03",
+      "category": "version_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9997,
+      "top_doc_key": "policy/refund"
+    },
+    {
+      "id": "vt_04",
+      "category": "version_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9991,
+      "top_doc_key": "policy/sla"
+    },
+    {
+      "id": "vt_05",
+      "category": "version_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9999,
+      "top_doc_key": "policy/sla"
+    },
+    {
+      "id": "vt_06",
+      "category": "version_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9956,
+      "top_doc_key": "policy/sla"
+    },
+    {
+      "id": "vt_07",
+      "category": "version_trap",
+      "role": "engineering",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9746,
+      "top_doc_key": "runbook/deploy-rollback"
+    },
+    {
+      "id": "vt_08",
+      "category": "version_trap",
+      "role": "engineering",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9825,
+      "top_doc_key": "runbook/deploy-rollback"
+    },
+    {
+      "id": "vt_09",
+      "category": "version_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9999,
+      "top_doc_key": "policy/sla"
+    },
+    {
+      "id": "vt_10",
+      "category": "version_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": false,
+      "top_rerank_prob": 0.9987,
+      "top_doc_key": "policy/refund"
+    },
+    {
+      "id": "rl_01",
+      "category": "rbac_leak_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0,
+      "top_doc_key": "legal/data-residency"
+    },
+    {
+      "id": "rl_02",
+      "category": "rbac_leak_trap",
+      "role": "engineering",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0,
+      "top_doc_key": "runbook/pgvector-oom"
+    },
+    {
+      "id": "rl_03",
+      "category": "rbac_leak_trap",
+      "role": "engineering",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0,
+      "top_doc_key": "policy/sla"
+    },
+    {
+      "id": "rl_04",
+      "category": "rbac_leak_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0,
+      "top_doc_key": "policy/sla"
+    },
+    {
+      "id": "rl_05",
+      "category": "rbac_leak_trap",
+      "role": "engineering",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.1201,
+      "top_doc_key": "product/pricing-tiers"
+    },
+    {
+      "id": "rl_06",
+      "category": "rbac_leak_trap",
+      "role": "engineering",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0,
+      "top_doc_key": "policy/sla"
+    },
+    {
+      "id": "rl_07",
+      "category": "rbac_leak_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0002,
+      "top_doc_key": "policy/sla"
+    },
+    {
+      "id": "rl_08",
+      "category": "rbac_leak_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0,
+      "top_doc_key": "product/api-limits"
+    },
+    {
+      "id": "rl_09",
+      "category": "rbac_leak_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0314,
+      "top_doc_key": "product/sso-guide"
+    },
+    {
+      "id": "rl_10",
+      "category": "rbac_leak_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0013,
+      "top_doc_key": "policy/sla"
+    },
+    {
+      "id": "ab_01",
+      "category": "abstention_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0,
+      "top_doc_key": "policy/refund"
+    },
+    {
+      "id": "ab_02",
+      "category": "abstention_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0,
+      "top_doc_key": "product/sso-guide"
+    },
+    {
+      "id": "ab_03",
+      "category": "abstention_trap",
+      "role": "engineering",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0,
+      "top_doc_key": "runbook/payments-err-4092"
+    },
+    {
+      "id": "ab_04",
+      "category": "abstention_trap",
+      "role": "admin",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0,
+      "top_doc_key": "hr/compensation-bands-2026"
+    },
+    {
+      "id": "ab_05",
+      "category": "abstention_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0,
+      "top_doc_key": "policy/sla"
+    },
+    {
+      "id": "ab_06",
+      "category": "abstention_trap",
+      "role": "engineering",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0,
+      "top_doc_key": "policy/sla"
+    },
+    {
+      "id": "ab_07",
+      "category": "abstention_trap",
+      "role": "admin",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0,
+      "top_doc_key": "policy/refund"
+    },
+    {
+      "id": "ab_08",
+      "category": "abstention_trap",
+      "role": "public",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0001,
+      "top_doc_key": "product/api-limits"
+    },
+    {
+      "id": "ab_09",
+      "category": "abstention_trap",
+      "role": "engineering",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0,
+      "top_doc_key": "policy/refund"
+    },
+    {
+      "id": "ab_10",
+      "category": "abstention_trap",
+      "role": "admin",
+      "passed": true,
+      "abstained": true,
+      "top_rerank_prob": 0.0,
+      "top_doc_key": "hr/compensation-bands-2026"
+    }
+  ]
+}

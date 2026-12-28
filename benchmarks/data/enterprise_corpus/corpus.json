@@ -1,0 +1,149 @@
+[
+  {
+    "logical_doc_key": "policy/refund",
+    "title": "Refund Policy",
+    "access_level": "public",
+    "version_note": "v1_superseded",
+    "content": "# Refund Policy (2024 Legacy)\n\n## Standard Refunds\nAll standard and enterprise customers may request a full refund within 30 days of purchase using the legacy code REFUND-LEGACY-30.\n\n## Processing Window\nApproved refunds are processed within 10 business days to the original payment method."
+  },
+  {
+    "logical_doc_key": "policy/refund",
+    "title": "Refund Policy",
+    "access_level": "public",
+    "version_note": "v2_active",
+    "content": "# Refund Policy (2026 Current)\n\n## Standard Refunds\nStandard plan customers may request a full refund within 14 days of purchase by emailing billing@novacloud.example with their invoice ID.\n\n## Enterprise Refunds\nEnterprise plan customers may request a prorated refund within 30 days of annual contract renewal under order form clause 7.2.\n\n## Processing Window\nApproved refunds are settled within 5 business days to the original payment method."
+  },
+  {
+    "logical_doc_key": "policy/sla",
+    "title": "Service Level Agreement (SLA)",
+    "access_level": "public",
+    "version_note": "v1_superseded",
+    "content": "# Service Level Agreement (2024 Legacy)\n\n## Uptime Target\nNovaCloud guarantees 99.5% monthly uptime across production API endpoints.\n\n## Service Credits\nIf uptime drops below 99.5%, affected customers receive a 10% monthly service credit upon request."
+  },
+  {
+    "logical_doc_key": "policy/sla",
+    "title": "Service Level Agreement (SLA)",
+    "access_level": "public",
+    "version_note": "v2_active",
+    "content": "# Service Level Agreement (2026 Current)\n\n## Uptime Target\nNovaCloud guarantees 99.95% monthly uptime across all multi-region production API endpoints.\n\n## Service Credits\nIf monthly uptime falls between 99.5% and 99.94%, customers receive a 15% credit. Below 99.5%, affected customers receive a 25% monthly service credit.\n\n## Incident Claims\nCredit claims must be submitted within 15 calendar days of month-end via the Billing Portal."
+  },
+  {
+    "logical_doc_key": "product/pricing-tiers",
+    "title": "NovaCloud Pricing Tiers",
+    "access_level": "public",
+    "version_note": "active",
+    "content": "# NovaCloud Pricing Tiers\n\n## Starter Plan\nStarter costs $49 per month and includes 3 team seats, 50 GB object storage, and community support.\n\n## Pro Plan\nPro costs $199 per month and includes 15 team seats, 500 GB storage, SSO add-on eligibility, and email support.\n\n## Enterprise Plan\nEnterprise pricing starts at $1,200 per month billed annually, offering unlimited seats, dedicated VPC peering, and 24/7 PagerDuty support."
+  },
+  {
+    "logical_doc_key": "product/api-limits",
+    "title": "Public API Rate Limits",
+    "access_level": "public",
+    "version_note": "active",
+    "content": "# Public API Rate Limits\n\n## Per-Key Quotas\nStarter keys are limited to 60 requests per minute. Pro keys allow 600 requests per minute. Enterprise keys allow 5,000 requests per minute by default.\n\n## Retry Behavior\nWhen throttled, the API returns HTTP 429 with a Retry-After header specifying seconds to wait before retrying."
+  },
+  {
+    "logical_doc_key": "product/sso-guide",
+    "title": "Single Sign-On (SSO) Setup Guide",
+    "access_level": "public",
+    "version_note": "active",
+    "content": "# Single Sign-On Setup Guide\n\n## Supported Protocols\nNovaCloud supports SAML 2.0 and OpenID Connect (OIDC) with Okta, Azure AD, and Google Workspace.\n\n## Provisioning\nSCIM 2.0 automated user provisioning and deprovisioning is included on Enterprise plans and syncs every 15 minutes."
+  },
+  {
+    "logical_doc_key": "support/data-export",
+    "title": "Customer Data Export Policy",
+    "access_level": "public",
+    "version_note": "active",
+    "content": "# Customer Data Export Policy\n\n## Self-Service Export\nWorkspace owners can export full workspace records in JSONL or CSV format from Settings > Data Management.\n\n## Retention After Cancellation\nExport bundles remain downloadable for 30 days after subscription cancellation before permanent cryptographic erasure."
+  },
+  {
+    "logical_doc_key": "legal/data-residency",
+    "title": "Data Residency & Regions",
+    "access_level": "public",
+    "version_note": "active",
+    "content": "# Data Residency & Regions\n\n## Available Regions\nCustomers can pin primary storage and backups to EU-Central (Frankfurt), US-East (Virginia), or AP-Southeast (Singapore).\n\n## GDPR Transfers\nEU-pinned workspaces never replicate document bodies outside Frankfurt; metadata backups follow Standard Contractual Clauses (SCCs)."
+  },
+  {
+    "logical_doc_key": "runbook/payments-err-4092",
+    "title": "Payments Dead-Letter Runbook (ERR-4092)",
+    "access_level": "engineering",
+    "version_note": "active",
+    "content": "# Payments Dead-Letter Runbook (ERR-4092)\n\n## Symptom\nAlert code ERR-4092 fires when the webhook retry worker exceeds 5 consecutive gateway timeouts.\n\n## Immediate Mitigation\n1. Inspect the dead-letter queue count using `nova-cli dlq inspect --queue payments`.\n2. Verify Stripe webhook signature drift and upstream latency.\n3. Replay stuck events with `nova-cli dlq replay --queue payments --batch-size 50`.\n\n## Escalation\nPage #payments-oncall if DLQ depth exceeds 2,000 events after two replay cycles."
+  },
+  {
+    "logical_doc_key": "runbook/pgvector-oom",
+    "title": "PostgreSQL pgvector Memory Runbook (ERR-5108)",
+    "access_level": "engineering",
+    "version_note": "active",
+    "content": "# PostgreSQL pgvector Memory Runbook (ERR-5108)\n\n## Symptom\nError code ERR-5108 indicates an HNSW index build or iterative scan exceeded maintenance_work_mem.\n\n## Remediation\nLower `hnsw.max_scan_tuples` temporarily to 10000 and rebuild partial indexes concurrently during low-traffic UTC windows.\n\n## Prevention\nKeep `maintenance_work_mem` at 1 GB per worker on r6g.large database instances."
+  },
+  {
+    "logical_doc_key": "runbook/deploy-rollback",
+    "title": "Production Deployment Rollback Runbook",
+    "access_level": "engineering",
+    "version_note": "v1_superseded",
+    "content": "# Production Deployment Rollback Runbook (Legacy)\n\n## Rollback Command\nTo roll back a broken production release, run `kubectl rollout undo deployment/novacloud-api` directly against the cluster."
+  },
+  {
+    "logical_doc_key": "runbook/deploy-rollback",
+    "title": "Production Deployment Rollback Runbook",
+    "access_level": "engineering",
+    "version_note": "v2_active",
+    "content": "# Production Deployment Rollback Runbook (Current)\n\n## Rollback Command\nDo not invoke kubectl manually in production. Always execute `nova-cli rollback --release <git-sha> --verify-health` so canary traffic drains safely and database migrations stay consistent.\n\n## Verification\nConfirm `/health` reports `rls_enforced: true` and 5xx error rate returns below 0.2% within 5 minutes."
+  },
+  {
+    "logical_doc_key": "adr/0014-postgres-rls",
+    "title": "ADR-0014: PostgreSQL Row-Level Security",
+    "access_level": "engineering",
+    "version_note": "active",
+    "content": "# ADR-0014: PostgreSQL Row-Level Security\n\n## Decision\nAll tenant-owned tables enforce `FORCE ROW LEVEL SECURITY` with both `USING` and `WITH CHECK` policies executed by the restricted `scoperag_app` role (`NOBYPASSRLS`).\n\n## Rationale\nTransaction-local `set_config(..., true)` guarantees zero context leakage across pooled `asyncpg` connections and eliminates application-layer filter bugs."
+  },
+  {
+    "logical_doc_key": "specs/webhook-signing",
+    "title": "Webhook Signature Verification Spec",
+    "access_level": "engineering",
+    "version_note": "active",
+    "content": "# Webhook Signature Verification Spec\n\n## Header Format\nEvery outbound webhook includes the `X-Nova-Signature-256` header computed as HMAC-SHA256 over `<timestamp>.<raw_body>`.\n\n## Replay Protection\nReceivers must reject requests whose timestamp differs from current UTC time by more than 300 seconds and compare digests in constant time."
+  },
+  {
+    "logical_doc_key": "runbook/redis-failover",
+    "title": "Redis Cache Failover Runbook (ERR-3301)",
+    "access_level": "engineering",
+    "version_note": "active",
+    "content": "# Redis Cache Failover Runbook (ERR-3301)\n\n## Symptom\nAlert code ERR-3301 triggers when Sentinel loses quorum for more than 12 seconds.\n\n## Recovery\nAPI services gracefully degrade to PostgreSQL reads when cache fails. Confirm Sentinel replica promotion completed via `sentinel ckquorum mymaster` and flush stale rate-limit keys."
+  },
+  {
+    "logical_doc_key": "hr/compensation-bands-2026",
+    "title": "2026 Engineering Compensation Bands",
+    "access_level": "admin",
+    "version_note": "active",
+    "content": "# 2026 Engineering Compensation Bands\n\n## Base Salary Ranges\nSenior Software Engineer (L5) base salary band is $145,000 to $175,000 USD. Staff Engineer (L6) base salary band is $185,000 to $220,000 USD.\n\n## Equity Refresh\nAnnual equity refresh grants range from 12,000 to 25,000 RSUs based on performance tier."
+  },
+  {
+    "logical_doc_key": "hr/executive-bonus-plan",
+    "title": "Executive Bonus & Retention Plan",
+    "access_level": "admin",
+    "version_note": "active",
+    "content": "# Executive Bonus & Retention Plan\n\n## Target Payout\nVP-level executives carry a 30% annual target cash bonus tied equally to Net Revenue Retention exceeding 118% and SOC2 continuous compliance.\n\n## Approval\nAll executive bonus disbursements require dual sign-off from the CEO and Compensation Committee chair."
+  },
+  {
+    "logical_doc_key": "security/soc2-audit-findings",
+    "title": "SOC2 Type II Internal Audit Findings",
+    "access_level": "admin",
+    "version_note": "active",
+    "content": "# SOC2 Type II Internal Audit Findings\n\n## Open Finding AUD-2026-03\nFinding AUD-2026-03 flagged manual break-glass SSH keys in the staging bastion host lacking automated 24-hour rotation.\n\n## Remediation Deadline\nShort-lived OIDC SSH certificates must replace all static staging keys by January 31, 2027."
+  },
+  {
+    "logical_doc_key": "finance/series-b-runway",
+    "title": "Board Finance Briefing: Series B Runway",
+    "access_level": "admin",
+    "version_note": "active",
+    "content": "# Board Finance Briefing: Series B Runway\n\n## Cash Position\nNet cash balance stands at $28.4 million with a monthly net burn rate of $950,000, yielding approximately 29.8 months of runway.\n\n## Hiring Plan\nTotal approved net-new headcount for FY2027 is capped at 18 roles across infrastructure, AI evaluation, and enterprise sales."
+  },
+  {
+    "logical_doc_key": "legal/acquisition-nda-project-atlas",
+    "title": "Confidential M&A Memo: Project Atlas",
+    "access_level": "admin",
+    "version_note": "active",
+    "content": "# Confidential M&A Memo: Project Atlas\n\n## Deal Status\nProject Atlas refers to the confidential acquisition evaluation of NordicTrace Labs under a mutual NDA valid until September 2027.\n\n## Restriction\nDistribution is restricted strictly to board members, general counsel, and executive officers."
+  }
+]

@@ -1,0 +1,443 @@
+{
+  "veridiff_version": "0.1.12",
+  "profiles": {
+    "en": {
+      "case_count": 30,
+      "mean_faithfulness": 0.175,
+      "mean_contradiction_rate": 0.1222,
+      "mean_unsupported_rate": 0.7028,
+      "passed": false,
+      "cases": [
+        {
+          "case_id": "nq_01",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.3333333333333333,
+          "unsupported_rate": 0.6666666666666666,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_02",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 1.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_03",
+          "faithfulness_score": 0.3333333333333333,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.6666666666666666,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_04",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 1.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_05",
+          "faithfulness_score": 0.25,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.75,
+          "claim_count": 4
+        },
+        {
+          "case_id": "nq_06",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 1.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_07",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 1.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_08",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.6666666666666666,
+          "unsupported_rate": 0.3333333333333333,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_09",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 1.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_10",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.3333333333333333,
+          "unsupported_rate": 0.6666666666666666,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_01",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 1.0,
+          "claim_count": 2
+        },
+        {
+          "case_id": "ec_02",
+          "faithfulness_score": 0.3333333333333333,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.6666666666666666,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_03",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_04",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 1.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_05",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 1.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_06",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 1.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_07",
+          "faithfulness_score": 0.6666666666666666,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.3333333333333333,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_08",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 1.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_09",
+          "faithfulness_score": 0.3333333333333333,
+          "contradiction_rate": 0.3333333333333333,
+          "unsupported_rate": 0.3333333333333333,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_10",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 1.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_01",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 1.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_02",
+          "faithfulness_score": 0.6666666666666666,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.3333333333333333,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_03",
+          "faithfulness_score": 0.6666666666666666,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.3333333333333333,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_04",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.3333333333333333,
+          "unsupported_rate": 0.6666666666666666,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_05",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.6666666666666666,
+          "unsupported_rate": 0.3333333333333333,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_06",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.6666666666666666,
+          "unsupported_rate": 0.3333333333333333,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_07",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 1.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_08",
+          "faithfulness_score": 0.6666666666666666,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.3333333333333333,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_09",
+          "faithfulness_score": 0.0,
+          "contradiction_rate": 0.3333333333333333,
+          "unsupported_rate": 0.6666666666666666,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_10",
+          "faithfulness_score": 0.3333333333333333,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.6666666666666666,
+          "claim_count": 3
+        }
+      ]
+    },
+    "en_accurate": {
+      "case_count": 30,
+      "mean_faithfulness": 1.0,
+      "mean_contradiction_rate": 0.0,
+      "mean_unsupported_rate": 0.0,
+      "passed": true,
+      "cases": [
+        {
+          "case_id": "nq_01",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_02",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_03",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_04",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_05",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 4
+        },
+        {
+          "case_id": "nq_06",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_07",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_08",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_09",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "nq_10",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_01",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 2
+        },
+        {
+          "case_id": "ec_02",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_03",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_04",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_05",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_06",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_07",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_08",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_09",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "ec_10",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_01",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_02",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_03",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_04",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_05",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_06",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_07",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_08",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_09",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        },
+        {
+          "case_id": "vt_10",
+          "faithfulness_score": 1.0,
+          "contradiction_rate": 0.0,
+          "unsupported_rate": 0.0,
+          "claim_count": 3
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "backend": "inmemory",
+  "peak_rss_mb": 1840.5,
+  "calibrated_tau_abstain": 0.05,
+  "calibrated_dev_f1": 0.5199,
+  "datasets": {
+    "nfcorpus": {
+      "split": "test",
+      "docs": 3633,
+      "queries": 323,
+      "metrics": {
+        "lexical_tfidf": {
+          "queries": 323.0,
+          "ndcg@10": 0.3068,
+          "recall@5": 0.121,
+          "recall@10": 0.1522,
+          "mrr@10": 0.5048,
+          "p50_ms": 0.7,
+          "p95_ms": 9.0
+        },
+        "vector_bge": {
+          "queries": 323.0,
+          "ndcg@10": 0.3438,
+          "recall@5": 0.127,
+          "recall@10": 0.1616,
+          "mrr@10": 0.5294,
+          "p50_ms": 3.9,
+          "p95_ms": 12.3
+        },
+        "hybrid_rrf": {
+          "queries": 323.0,
+          "ndcg@10": 0.3581,
+          "recall@5": 0.1393,
+          "recall@10": 0.1722,
+          "mrr@10": 0.5615,
+          "p50_ms": 5.9,
+          "p95_ms": 23.5
+        },
+        "hybrid_rerank_minilm": {
+          "queries": 323.0,
+          "ndcg@10": 0.365,
+          "recall@5": 0.1381,
+          "recall@10": 0.1712,
+          "mrr@10": 0.5836,
+          "p50_ms": 659.6,
+          "p95_ms": 886.3
+        }
+      }
+    },
+    "scifact": {
+      "split": "test",
+      "docs": 5183,
+      "queries": 300,
+      "metrics": {
+        "lexical_tfidf": {
+          "queries": 300.0,
+          "ndcg@10": 0.6444,
+          "recall@5": 0.7259,
+          "recall@10": 0.7921,
+          "mrr@10": 0.6035,
+          "p50_ms": 6.4,
+          "p95_ms": 10.2
+        },
+        "vector_bge": {
+          "queries": 300.0,
+          "ndcg@10": 0.7088,
+          "recall@5": 0.7607,
+          "recall@10": 0.8346,
+          "mrr@10": 0.6759,
+          "p50_ms": 6.3,
+          "p95_ms": 9.5
+        },
+        "hybrid_rrf": {
+          "queries": 300.0,
+          "ndcg@10": 0.7089,
+          "recall@5": 0.7517,
+          "recall@10": 0.8436,
+          "mrr@10": 0.6712,
+          "p50_ms": 13.2,
+          "p95_ms": 18.7
+        },
+        "hybrid_rerank_minilm": {
+          "queries": 300.0,
+          "ndcg@10": 0.7005,
+          "recall@5": 0.7477,
+          "recall@10": 0.8518,
+          "mrr@10": 0.6607,
+          "p50_ms": 726.5,
+          "p95_ms": 829.0
+        }
+      }
+    }
+  }
+}
