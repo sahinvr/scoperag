@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 from uuid import uuid4
 
 import pytest
 
-from scoperag.constants import AccessLevel
+from scoperag.constants import EMBEDDING_DIM, AccessLevel
+from scoperag.db.models import Chunk, Document
 from scoperag.ingest.embedder import HashTestEmbedder
 from scoperag.retrieval import retriever as retriever_mod
 from scoperag.retrieval.fusion import RankedHit
 from scoperag.retrieval.reranker import LexicalTestReranker
-from scoperag.retrieval.retriever import retrieve
+from scoperag.retrieval.retriever import fts_search, retrieve, vector_search
 from scoperag.schemas import ChunkRecord, RetrievalMode
 
 
@@ -157,3 +159,105 @@ async def test_retrieve_validation_errors(monkeypatch: pytest.MonkeyPatch) -> No
             embedder=HashTestEmbedder(),
             reranker=_BadReranker(),
         )
+
+    with pytest.raises(ValueError, match="dimension mismatch"):
+        await retrieve(
+            dummy_session,  # type: ignore[arg-type]
+            "ok",
+            mode=RetrievalMode.VECTOR,
+            embedder=HashTestEmbedder(dimension=128),
+        )
+
+    with pytest.raises(ValueError, match="candidate_k"):
+        await retrieve(dummy_session, "ok", mode=RetrievalMode.FTS, candidate_k=0)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="rerank_top_n"):
+        await retrieve(dummy_session, "ok", mode=RetrievalMode.FTS, rerank_top_n=0)  # type: ignore[arg-type]
+
+
+class _FakeAllResult:
+    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
+        self._rows = rows
+
+    def all(self) -> list[tuple[Any, ...]]:
+        return self._rows
+
+
+class _FakeDbSession:
+    def __init__(self, responses: list[list[tuple[Any, ...]]]) -> None:
+        self._responses = list(responses)
+        self.executed_sql: list[str] = []
+
+    async def execute(self, stmt: Any) -> _FakeAllResult:
+        self.executed_sql.append(str(stmt))
+        return _FakeAllResult(self._responses.pop(0))
+
+
+def _orm_pair(key: str, content: str) -> tuple[Chunk, Document]:
+    doc_id = uuid4()
+    doc = Document(
+        id=doc_id,
+        tenant_id="acme",
+        logical_doc_key=key,
+        title=key,
+        version=2,
+        status="active",
+        access_level=AccessLevel.PUBLIC.value,
+        content_sha256="a" * 64,
+        source_format="markdown",
+    )
+    chunk = Chunk(
+        id=uuid4(),
+        document_id=doc_id,
+        tenant_id="acme",
+        access_level=AccessLevel.PUBLIC.value,
+        is_active=True,
+        chunk_index=0,
+        section_breadcrumb="Intro",
+        page_num=1,
+        content=content,
+        token_count=8,
+        embedding=[0.0] * EMBEDDING_DIM,
+    )
+    return (chunk, doc)
+
+
+async def test_vector_search_sql_path_and_guards() -> None:
+    c1, d1 = _orm_pair("doc/1", "Alpha")
+    c2, d2 = _orm_pair("doc/2", "Beta")
+    sess = _FakeDbSession([[(c1, d1, -0.2), (c2, d2, 2.5)]])
+
+    hits = await vector_search(sess, [0.0] * EMBEDDING_DIM, limit=2)  # type: ignore[arg-type]
+    assert len(hits) == 2
+    assert hits[0].score == 1.0  # clamped from 1.2
+    assert hits[1].score == -1.0  # clamped from -1.5
+    assert hits[0].chunk.version == 2
+
+    with pytest.raises(ValueError, match="limit"):
+        await vector_search(sess, [0.0] * EMBEDDING_DIM, limit=0)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="dimension mismatch"):
+        await vector_search(sess, [0.0] * 16, limit=2)  # type: ignore[arg-type]
+
+
+async def test_fts_search_strict_and_or_fallback_paths() -> None:
+    c1, d1 = _orm_pair("doc/exact", "ERR-4092 retry step")
+    c2, d2 = _orm_pair("doc/partial", "ERR-4092 dead letter queue")
+
+    # Strict AND fills limit -> single DB call (no OR fallback).
+    full_sess = _FakeDbSession([[(c1, d1, 0.9), (c2, d2, 0.5)]])
+    full_hits = await fts_search(full_sess, "ERR-4092", limit=2)  # type: ignore[arg-type]
+    assert len(full_sess.executed_sql) == 1
+    assert [h.rank for h in full_hits] == [1, 2]
+    assert "ts_rank_cd" in full_sess.executed_sql[0]
+
+    # Strict AND returns 1 < limit=3 -> OR fallback fires and excludes Stage 1 IDs.
+    fb_sess = _FakeDbSession([[(c1, d1, 0.8)], [(c2, d2, 0.4)]])
+    fb_hits = await fts_search(fb_sess, "ERR-4092 crashes unexpectedly", limit=3)  # type: ignore[arg-type]
+    assert len(fb_sess.executed_sql) == 2
+    assert "plainto_tsquery" in fb_sess.executed_sql[1]
+    assert [h.rank for h in fb_hits] == [1, 2]
+    assert [h.chunk.logical_doc_key for h in fb_hits] == ["doc/exact", "doc/partial"]
+
+    with pytest.raises(ValueError, match="limit"):
+        await fts_search(fb_sess, "ERR-4092", limit=0)  # type: ignore[arg-type]

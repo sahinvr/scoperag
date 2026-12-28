@@ -30,7 +30,9 @@ class RerankerProvider(Protocol):
 
 
 def stable_sigmoid(logit: float) -> float:
-    """Overflow-safe logistic sigmoid mapping raw logits into ``[0.0, 1.0]``."""
+    """Overflow-safe logistic sigmoid mapping finite raw logits into ``[0.0, 1.0]``."""
+    if not math.isfinite(logit):
+        raise ValueError(f"logit must be finite, got {logit!r}.")
     if logit >= 0.0:
         if logit >= 60.0:
             return 1.0

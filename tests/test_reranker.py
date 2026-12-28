@@ -63,6 +63,11 @@ def test_stable_sigmoid_bounds_and_symmetry() -> None:
     assert stable_sigmoid(-1000.0) == 0.0
     assert stable_sigmoid(2.0) + stable_sigmoid(-2.0) == pytest.approx(1.0)
 
+    with pytest.raises(ValueError, match="finite"):
+        stable_sigmoid(float("nan"))
+    with pytest.raises(ValueError, match="finite"):
+        stable_sigmoid(float("inf"))
+
 
 def test_lexical_test_reranker_ranks_overlap_higher() -> None:
     reranker = LexicalTestReranker()

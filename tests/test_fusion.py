@@ -65,3 +65,19 @@ def test_rrf_tie_breaking_and_validation() -> None:
 
     with pytest.raises(ValueError, match="rrf_k"):
         reciprocal_rank_fusion([], [], rrf_k=0)
+
+    with pytest.raises(ValueError, match="rank must be >= 1"):
+        reciprocal_rank_fusion([RankedHit(chunk=c_a, rank=0, score=0.5)], [])
+
+    # Duplicate chunk id retains the better (lower) rank.
+    deduped = reciprocal_rank_fusion(
+        [
+            RankedHit(chunk=c_a, rank=5, score=0.4),
+            RankedHit(chunk=c_a, rank=1, score=0.9),
+        ],
+        [],
+        rrf_k=60,
+    )
+    assert len(deduped) == 1
+    assert deduped[0].vector_rank == 1
+    assert deduped[0].rrf_score == pytest.approx(1.0 / 61.0)

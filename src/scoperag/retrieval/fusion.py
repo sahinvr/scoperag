@@ -31,6 +31,17 @@ class FusedCandidate:
     rrf_score: float
 
 
+def _dedupe_best_rank(hits: Sequence[RankedHit], *, source: str) -> dict[UUID, RankedHit]:
+    by_id: dict[UUID, RankedHit] = {}
+    for hit in hits:
+        if hit.rank < 1:
+            raise ValueError(f"{source} hit rank must be >= 1, got {hit.rank}.")
+        existing = by_id.get(hit.chunk.id)
+        if existing is None or hit.rank < existing.rank:
+            by_id[hit.chunk.id] = hit
+    return by_id
+
+
 def reciprocal_rank_fusion(
     vector_hits: Sequence[RankedHit],
     fts_hits: Sequence[RankedHit],
@@ -41,8 +52,8 @@ def reciprocal_rank_fusion(
     if rrf_k < 1:
         raise ValueError(f"rrf_k must be >= 1, got {rrf_k}.")
 
-    vec_by_id: dict[UUID, RankedHit] = {hit.chunk.id: hit for hit in vector_hits}
-    fts_by_id: dict[UUID, RankedHit] = {hit.chunk.id: hit for hit in fts_hits}
+    vec_by_id = _dedupe_best_rank(vector_hits, source="vector")
+    fts_by_id = _dedupe_best_rank(fts_hits, source="fts")
 
     all_ids = set(vec_by_id.keys()) | set(fts_by_id.keys())
     fused: list[FusedCandidate] = []

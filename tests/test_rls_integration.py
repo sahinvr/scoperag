@@ -393,6 +393,16 @@ async def test_hybrid_retrieval_rls_zero_leakage_and_version_exclusion_live(
         assert rr_res.candidates[0].chunk.logical_doc_key == "runbook/payments"
         assert all(c.chunk.access_level is not AccessLevel.ADMIN for c in rr_res.candidates)
 
+        # Natural-language query with unmatched extra words exercises PG FTS OR-fallback live.
+        nl_res = await retrieve(
+            session,
+            "What is the retry step when ERR-4092 crashes unexpectedly?",
+            mode=RetrievalMode.FTS,
+            top_k=5,
+        )
+        assert nl_res.candidates[0].chunk.logical_doc_key == "runbook/payments"
+        assert all(c.chunk.access_level is not AccessLevel.ADMIN for c in nl_res.candidates)
+
     # 3. Pool reuse (pool_size=1): admin sees hr/compensation, immediately followed by public -> 0!
     async with rls_session(factory, a_adm) as session:
         adm_res = await retrieve(

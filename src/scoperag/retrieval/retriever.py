@@ -6,7 +6,8 @@ import asyncio
 import time
 from collections.abc import Sequence
 
-from sqlalchemy import func, select
+from sqlalchemy import Text, cast, func, select
+from sqlalchemy.dialects.postgresql import TSQUERY
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from scoperag.constants import (
@@ -14,6 +15,7 @@ from scoperag.constants import (
     DEFAULT_MIN_CANDIDATES,
     DEFAULT_RERANK_TOP_N,
     DEFAULT_RRF_K,
+    EMBEDDING_DIM,
     AccessLevel,
 )
 from scoperag.db.models import Chunk, Document
@@ -56,6 +58,11 @@ async def vector_search(
     """Run active-only cosine similarity search on pgvector inside an ``rls_session``."""
     if limit < 1:
         raise ValueError(f"limit must be >= 1, got {limit}.")
+    if len(query_embedding) != EMBEDDING_DIM:
+        raise ValueError(
+            f"Query embedding dimension mismatch: expected {EMBEDDING_DIM}, "
+            f"got {len(query_embedding)}."
+        )
 
     distance_expr = Chunk.embedding.cosine_distance(list(query_embedding)).label("distance")
     stmt = (
@@ -82,7 +89,12 @@ async def fts_search(
     *,
     limit: int,
 ) -> list[RankedHit]:
-    """Run active-only PostgreSQL FTS (tsvector / ts_rank_cd) search inside an ``rls_session``.
+    """Run active-only two-stage PostgreSQL FTS search inside an ``rls_session``.
+
+    Stage 1 runs precision-first ``websearch_to_tsquery`` (strict AND).
+    If fewer than ``limit`` hits match, Stage 2 falls back to a safe stemmed OR
+    tsquery derived from ``plainto_tsquery`` to avoid zero-hit failures on
+    natural-language questions and long claims, using length normalization (32).
 
     Note: PostgreSQL ``ts_rank_cd`` is NOT Okapi BM25. All callers and reports
     should refer to this stage honestly as ``PG FTS (tsvector)``.
@@ -90,22 +102,55 @@ async def fts_search(
     if limit < 1:
         raise ValueError(f"limit must be >= 1, got {limit}.")
 
-    tsq = func.websearch_to_tsquery("english", query)
-    rank_expr = func.ts_rank_cd(Chunk.tsv, tsq).label("fts_rank_score")
-    stmt = (
-        select(Chunk, Document, rank_expr)
+    strict_tsq = func.websearch_to_tsquery("english", query)
+    strict_rank = func.ts_rank_cd(Chunk.tsv, strict_tsq, 32).label("fts_rank_score")
+    strict_stmt = (
+        select(Chunk, Document, strict_rank)
         .join(Document, Chunk.document_id == Document.id)
         .where(
             Chunk.is_active.is_(True),
             Document.status == DocumentStatus.ACTIVE.value,
-            Chunk.tsv.op("@@")(tsq),
+            Chunk.tsv.op("@@")(strict_tsq),
         )
-        .order_by(rank_expr.desc(), Chunk.id.asc())
+        .order_by(strict_rank.desc(), Chunk.id.asc())
         .limit(limit)
     )
-    rows = (await session.execute(stmt)).all()
+    rows = (await session.execute(strict_stmt)).all()
     hits: list[RankedHit] = []
+    seen_ids = []
     for rank, (chunk, doc, score) in enumerate(rows, start=1):
+        hits.append(
+            RankedHit(chunk=_row_to_chunk_record(chunk, doc), rank=rank, score=float(score))
+        )
+        seen_ids.append(chunk.id)
+
+    remaining = limit - len(hits)
+    if remaining <= 0:
+        return hits
+
+    or_tsq = cast(
+        func.replace(cast(func.plainto_tsquery("english", query), Text), " & ", " | "),
+        TSQUERY,
+    )
+    or_rank = func.ts_rank_cd(Chunk.tsv, or_tsq, 32).label("fts_or_rank_score")
+    or_conditions = [
+        Chunk.is_active.is_(True),
+        Document.status == DocumentStatus.ACTIVE.value,
+        Chunk.tsv.op("@@")(or_tsq),
+    ]
+    if seen_ids:
+        or_conditions.append(Chunk.id.notin_(seen_ids))
+
+    or_stmt = (
+        select(Chunk, Document, or_rank)
+        .join(Document, Chunk.document_id == Document.id)
+        .where(*or_conditions)
+        .order_by(or_rank.desc(), Chunk.id.asc())
+        .limit(remaining)
+    )
+    or_rows = (await session.execute(or_stmt)).all()
+    start_rank = len(hits) + 1
+    for rank, (chunk, doc, score) in enumerate(or_rows, start=start_rank):
         hits.append(
             RankedHit(chunk=_row_to_chunk_record(chunk, doc), rank=rank, score=float(score))
         )
@@ -142,8 +187,16 @@ async def retrieve(
 
     if needs_vector and embedder is None:
         raise ValueError(f"embedder is required for retrieval mode '{mode.value}'.")
+    if needs_vector and embedder is not None and embedder.dimension != EMBEDDING_DIM:
+        raise ValueError(
+            f"Embedder dimension mismatch: expected {EMBEDDING_DIM}, got {embedder.dimension}."
+        )
     if needs_rerank and reranker is None:
         raise ValueError(f"reranker is required for retrieval mode '{mode.value}'.")
+    if candidate_k is not None and candidate_k < 1:
+        raise ValueError(f"candidate_k must be >= 1, got {candidate_k}.")
+    if rerank_top_n is not None and rerank_top_n < 1:
+        raise ValueError(f"rerank_top_n must be >= 1, got {rerank_top_n}.")
 
     effective_candidate_k = (
         candidate_k
