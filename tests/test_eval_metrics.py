@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,6 +13,7 @@ import pytest
 
 from scoperag.constants import AccessLevel
 from scoperag.eval.metrics import (
+    abstention_confusion_metrics,
     calibrate_abstention_threshold,
     mrr_at_k,
     ndcg_at_k,
@@ -21,8 +23,10 @@ from scoperag.eval.metrics import (
 from scoperag.eval.veridiff_gate import (
     FaithfulnessCaseInput,
     FaithfulnessGateConfig,
+    _build_default_veridiff_verifier,
     evaluate_faithfulness_with_veridiff,
     strip_inline_citations,
+    verify_veridiff_rejects_hallucinations,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -140,3 +144,95 @@ def test_enterprise_corpus_and_50_cases_integrity() -> None:
         "rbac_leak_trap": 10,
         "abstention_trap": 10,
     }
+
+
+def test_abstention_confusion_metrics() -> None:
+    expected = [True, True, True, False, False, False]
+    predicted = [True, True, False, True, False, False]
+    res = abstention_confusion_metrics(expected, predicted)
+    assert res == {
+        "tp": 2,
+        "fp": 1,
+        "tn": 2,
+        "fn": 1,
+        "precision": pytest.approx(0.6667),
+        "recall": pytest.approx(0.6667),
+        "f1": pytest.approx(0.6667),
+    }
+
+    zero = abstention_confusion_metrics([False, False], [False, False])
+    assert zero == {"tp": 0, "fp": 0, "tn": 2, "fn": 0, "precision": 0.0, "recall": 0.0, "f1": 0.0}
+
+    with pytest.raises(ValueError, match="non-empty"):
+        abstention_confusion_metrics([], [])
+    with pytest.raises(ValueError, match="equal length"):
+        abstention_confusion_metrics([True], [True, False])
+
+
+def test_veridiff_negative_controls_and_tokenizer_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    cases = [
+        FaithfulnessCaseInput(
+            case_id="neg1",
+            answer="Refunds take 90 days.",
+            sources="Refunds take 14 days.",
+        )
+    ]
+
+    def _contra_verifier(_a: str, _s: str) -> Any:
+        return SimpleNamespace(
+            faithfulness_score=0.0,
+            contradiction_rate=1.0,
+            unsupported_rate=0.0,
+            claims=[object()],
+        )
+
+    ok_neg = verify_veridiff_rejects_hallucinations(cases, verifier_fn=_contra_verifier)
+    assert ok_neg.rejected_correctly is True
+    assert ok_neg.failure_reasons == []
+
+    def _rubber_stamp(_a: str, _s: str) -> Any:
+        return SimpleNamespace(
+            faithfulness_score=1.0,
+            contradiction_rate=0.0,
+            unsupported_rate=0.0,
+            claims=[object()],
+        )
+
+    bad_neg = verify_veridiff_rejects_hallucinations(cases, verifier_fn=_rubber_stamp)
+    assert bad_neg.rejected_correctly is False
+    assert len(bad_neg.failure_reasons) == 2
+
+    empty_neg = verify_veridiff_rejects_hallucinations([])
+    assert empty_neg.rejected_correctly is False
+
+    class _FakeCfg:
+        @staticmethod
+        def for_profile(_lang: str, *, enable_llm_judge: bool) -> object:
+            return object()
+
+    class _BrokenEngine:
+        def __init__(self, _cfg: object) -> None:
+            raise AttributeError("'Tokenizer' object has no attribute 'enable_truncation'")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "veridiff",
+        SimpleNamespace(VerificationConfig=_FakeCfg, VerificationEngine=_BrokenEngine),
+    )
+    with pytest.raises(RuntimeError, match="tokenizers<1.0"):
+        _build_default_veridiff_verifier("en_accurate")
+
+
+def test_enterprise_negative_controls_builder() -> None:
+    import importlib.util
+
+    script_path = REPO_ROOT / "benchmarks" / "run_enterprise_eval.py"
+    spec = importlib.util.spec_from_file_location("run_enterprise_eval_test_mod", script_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    docs = json.loads(CORPUS_FILE.read_text(encoding="utf-8"))
+    controls = mod.build_veridiff_negative_controls(docs)
+    assert len(controls) == 5
+    assert all(c.case_id.startswith("neg_") and c.answer and c.sources for c in controls)

@@ -221,11 +221,12 @@
       ]
     },
     "en_accurate": {
+      "passed": true,
       "case_count": 30,
       "mean_faithfulness": 1.0,
       "mean_contradiction_rate": 0.0,
       "mean_unsupported_rate": 0.0,
-      "passed": true,
+      "failure_reasons": [],
       "cases": [
         {
           "case_id": "nq_01",
@@ -439,5 +440,51 @@
         }
       ]
     }
+  },
+  "negative_controls": {
+    "profile": "en_accurate",
+    "rejected_correctly": true,
+    "case_count": 5,
+    "mean_faithfulness": 0.0,
+    "mean_contradiction_rate": 1.0,
+    "mean_unsupported_rate": 0.0,
+    "failure_reasons": [],
+    "cases": [
+      {
+        "case_id": "neg_refund_window",
+        "faithfulness_score": 0.0,
+        "contradiction_rate": 1.0,
+        "unsupported_rate": 0.0,
+        "claim_count": 1
+      },
+      {
+        "case_id": "neg_sla_uptime",
+        "faithfulness_score": 0.0,
+        "contradiction_rate": 1.0,
+        "unsupported_rate": 0.0,
+        "claim_count": 1
+      },
+      {
+        "case_id": "neg_starter_price",
+        "faithfulness_score": 0.0,
+        "contradiction_rate": 1.0,
+        "unsupported_rate": 0.0,
+        "claim_count": 1
+      },
+      {
+        "case_id": "neg_pro_rate_limit",
+        "faithfulness_score": 0.0,
+        "contradiction_rate": 1.0,
+        "unsupported_rate": 0.0,
+        "claim_count": 1
+      },
+      {
+        "case_id": "neg_rollback_cmd",
+        "faithfulness_score": 0.0,
+        "contradiction_rate": 1.0,
+        "unsupported_rate": 0.0,
+        "claim_count": 1
+      }
+    ]
   }
 }

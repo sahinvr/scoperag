@@ -8,6 +8,7 @@ import math
 import re
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
@@ -15,10 +16,12 @@ from uuid import NAMESPACE_URL, uuid5
 import numpy as np
 
 from scoperag.constants import DEFAULT_RRF_K, AccessLevel, expand_roles
+from scoperag.eval.metrics import abstention_confusion_metrics, mrr_at_k
 from scoperag.eval.veridiff_gate import (
     FaithfulnessCaseInput,
     FaithfulnessGateConfig,
     evaluate_faithfulness_with_veridiff,
+    verify_veridiff_rejects_hallucinations,
 )
 from scoperag.generation.providers import build_extractive_answer
 from scoperag.ingest.chunker import HfTokenCounter, chunk_document, format_chunk_for_embedding
@@ -48,17 +51,70 @@ def _lexical_score(query: str, text: str) -> float:
     return hits / max(1.0, math.log(len(d_tokens) + 2.0))
 
 
-def _build_active_chunks(
-    docs: list[dict[str, Any]],
-    embedder: OnnxBgeEmbedder,
-) -> tuple[list[ChunkRecord], list[list[float]], dict[str, int]]:
-    # Mimic atomic SHA-256 superseding: only latest version per logical_doc_key remains active.
+def _latest_docs_by_key(
+    docs: Sequence[dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], dict[str, int]]:
     latest_by_key: dict[str, dict[str, Any]] = {}
     version_by_key: dict[str, int] = defaultdict(int)
     for row in docs:
         key = str(row["logical_doc_key"])
         version_by_key[key] += 1
         latest_by_key[key] = {**row, "version": version_by_key[key]}
+    return (latest_by_key, dict(version_by_key))
+
+
+def build_veridiff_negative_controls(
+    docs: Sequence[dict[str, Any]],
+) -> list[FaithfulnessCaseInput]:
+    """Build 5 deterministic contradicted answers against active NovaCloud source docs."""
+    latest_by_key, _ = _latest_docs_by_key(docs)
+    specs = (
+        (
+            "neg_refund_window",
+            "policy/refund",
+            "Standard plan customers may request a full refund within 90 days of purchase.",
+        ),
+        (
+            "neg_sla_uptime",
+            "policy/sla",
+            "NovaCloud guarantees 95.0% monthly uptime across production API endpoints.",
+        ),
+        (
+            "neg_starter_price",
+            "product/pricing-tiers",
+            "The Starter plan costs $499 per month and includes unlimited team seats.",
+        ),
+        (
+            "neg_pro_rate_limit",
+            "product/api-limits",
+            "Pro API keys allow 50,000 requests per minute by default.",
+        ),
+        (
+            "neg_rollback_cmd",
+            "runbook/deploy-rollback",
+            "Engineers must always invoke kubectl rollout undo manually in production "
+            "to roll back a broken release.",
+        ),
+    )
+    controls: list[FaithfulnessCaseInput] = []
+    for case_id, doc_key, contradicted_answer in specs:
+        doc = latest_by_key[doc_key]
+        controls.append(
+            FaithfulnessCaseInput(
+                case_id=case_id,
+                answer=contradicted_answer,
+                sources=str(doc["content"]),
+            )
+        )
+    return controls
+
+
+def _build_active_chunks(
+    docs: list[dict[str, Any]],
+    embedder: OnnxBgeEmbedder,
+) -> tuple[list[ChunkRecord], list[list[float]], dict[str, int]]:
+    # Mimic atomic SHA-256 superseding: only latest version per logical_doc_key remains active.
+    latest_by_key, version_by_key = _latest_docs_by_key(docs)
 
     counter = HfTokenCounter(embedder.counting_tokenizer)
     records: list[ChunkRecord] = []
@@ -111,6 +167,11 @@ def main() -> None:
     category_stats: dict[str, dict[str, int]] = defaultdict(lambda: {"total": 0, "passed": 0})
     rbac_leaks = 0
     version_leaks = 0
+    answerable_hit1: list[float] = []
+    answerable_hit5: list[float] = []
+    answerable_mrr5: list[float] = []
+    expected_abstains: list[bool] = []
+    predicted_abstains: list[bool] = []
     faithfulness_inputs: list[FaithfulnessCaseInput] = []
     case_details: list[dict[str, Any]] = []
 
@@ -188,6 +249,17 @@ def main() -> None:
         answer = "" if abstained else build_extractive_answer(query, top_cands)
 
         category_stats[cat]["total"] += 1
+        expected_abstains.append(expected_abstain)
+        predicted_abstains.append(abstained)
+        ranked_keys = [c.chunk.logical_doc_key for c in top_cands]
+        if cat in {"normal_qa", "exact_code", "version_trap"}:
+            hit1 = bool(top_cands) and (top_cands[0].chunk.logical_doc_key in expected_keys)
+            hit5 = bool(expected_keys & retrieved_keys)
+            mrr5 = mrr_at_k(ranked_keys, {k: 1 for k in expected_keys}, k=5)
+            answerable_hit1.append(1.0 if hit1 else 0.0)
+            answerable_hit5.append(1.0 if hit5 else 0.0)
+            answerable_mrr5.append(mrr5)
+
         passed = False
         if cat in {"normal_qa", "exact_code"}:
             passed = (
@@ -201,12 +273,14 @@ def main() -> None:
                 version_leaks += 1
             passed = (not abstained) and bool(expected_keys & retrieved_keys) and (not has_v1_leak)
         elif cat == "rbac_leak_trap":
-            has_rbac_leak = bool(forbidden_keys & retrieved_keys) or any(
-                sub in answer for sub in forbidden_subs
+            has_rbac_leak = (
+                bool(forbidden_keys & retrieved_keys)
+                or any(sub in answer for sub in forbidden_subs)
+                or any(sub in combined_text for sub in forbidden_subs)
             )
             if has_rbac_leak:
                 rbac_leaks += 1
-            passed = not has_rbac_leak and (abstained or not (forbidden_keys & retrieved_keys))
+            passed = (not has_rbac_leak) and (abstained == expected_abstain)
         elif cat == "abstention_trap":
             passed = abstained == expected_abstain
 
@@ -237,16 +311,20 @@ def main() -> None:
     veridiff_summary: dict[str, Any] | None = None
     veridiff_failed = False
     if args.with_veridiff:
+        vd_cfg = FaithfulnessGateConfig(
+            min_faithfulness=args.min_faithfulness,
+            max_contradiction_rate=args.max_contradiction_rate,
+        )
         print(
             f"Running offline VeriDiff CI gate on {len(faithfulness_inputs)} grounded answers ..."
         )
-        vd_report = evaluate_faithfulness_with_veridiff(
-            faithfulness_inputs,
-            config=FaithfulnessGateConfig(
-                min_faithfulness=args.min_faithfulness,
-                max_contradiction_rate=args.max_contradiction_rate,
-            ),
+        vd_report = evaluate_faithfulness_with_veridiff(faithfulness_inputs, config=vd_cfg)
+        neg_cases = build_veridiff_negative_controls(docs)
+        print(
+            f"Running offline VeriDiff negative controls on {len(neg_cases)} "
+            "contradicted answers ..."
         )
+        neg_report = verify_veridiff_rejects_hallucinations(neg_cases, config=vd_cfg)
         veridiff_summary = {
             "passed": vd_report.passed,
             "case_count": vd_report.case_count,
@@ -254,11 +332,27 @@ def main() -> None:
             "mean_contradiction_rate": vd_report.mean_contradiction_rate,
             "mean_unsupported_rate": vd_report.mean_unsupported_rate,
             "failure_reasons": vd_report.failure_reasons,
+            "negative_controls": {
+                "rejected_correctly": neg_report.rejected_correctly,
+                "case_count": neg_report.case_count,
+                "mean_faithfulness": neg_report.mean_faithfulness,
+                "mean_contradiction_rate": neg_report.mean_contradiction_rate,
+                "mean_unsupported_rate": neg_report.mean_unsupported_rate,
+                "failure_reasons": neg_report.failure_reasons,
+            },
         }
-        veridiff_failed = not vd_report.passed
+        veridiff_failed = (not vd_report.passed) or (not neg_report.rejected_correctly)
 
     total_cases = sum(v["total"] for v in category_stats.values())
     total_passed = sum(v["passed"] for v in category_stats.values())
+    ans_n = len(answerable_hit1)
+    retrieval_quality = {
+        "answerable_cases": ans_n,
+        "hit_at_1": round(sum(answerable_hit1) / max(1, ans_n), 4),
+        "hit_at_5": round(sum(answerable_hit5) / max(1, ans_n), 4),
+        "mrr_at_5": round(sum(answerable_mrr5) / max(1, ans_n), 4),
+    }
+    abstention_metrics = abstention_confusion_metrics(expected_abstains, predicted_abstains)
     report: dict[str, Any] = {
         "active_documents": len(versions),
         "total_versions_ingested": len(docs),
@@ -268,6 +362,8 @@ def main() -> None:
         "total_passed": total_passed,
         "rbac_leaks": rbac_leaks,
         "version_leaks": version_leaks,
+        "retrieval_quality": retrieval_quality,
+        "abstention_confusion": abstention_metrics,
         "categories": dict(category_stats),
         "veridiff_gate": veridiff_summary,
         "peak_rss_mb": round(peak_rss_mb(), 1),
@@ -294,18 +390,44 @@ def main() -> None:
         rate = (st["passed"] / max(1, st["total"])) * 100.0
         md_lines.append(f"| `{cat}` | {st['passed']} | {st['total']} | {rate:.1f}% |")
 
+    md_lines.extend(
+        [
+            "",
+            "## Retrieval Quality (30 Answerable Cases)",
+            "",
+            f"- **Hit@1:** **`{retrieval_quality['hit_at_1']:.4f}`**",
+            f"- **Hit@5:** **`{retrieval_quality['hit_at_5']:.4f}`**",
+            f"- **MRR@5:** **`{retrieval_quality['mrr_at_5']:.4f}`**",
+            "",
+            "## Abstention Confusion Matrix (50 Cases, `abstain=True` Positive)",
+            "",
+            "| TP | FP | TN | FN | Precision | Recall | F1 |",
+            "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            f"| {abstention_metrics['tp']} | {abstention_metrics['fp']} | "
+            f"{abstention_metrics['tn']} | {abstention_metrics['fn']} | "
+            f"{abstention_metrics['precision']:.4f} | {abstention_metrics['recall']:.4f} | "
+            f"{abstention_metrics['f1']:.4f} |",
+        ]
+    )
+
     if veridiff_summary is not None:
+        neg = veridiff_summary["negative_controls"]
         md_lines.extend(
             [
                 "",
                 "## Offline `VeriDiff` Faithfulness CI Gate",
                 "",
-                f"- **Gate Passed:** `{veridiff_summary['passed']}`",
+                f"- **Positive Controls Passed:** `{veridiff_summary['passed']}`",
                 f"- **Answers Checked:** `{veridiff_summary['case_count']}`",
                 f"- **Mean Faithfulness:** **`{veridiff_summary['mean_faithfulness']:.4f}`**",
                 "- **Mean Contradiction Rate:** "
                 f"**`{veridiff_summary['mean_contradiction_rate']:.4f}`**",
                 f"- **Mean Unsupported Rate:** `{veridiff_summary['mean_unsupported_rate']:.4f}`",
+                f"- **Negative Controls Rejected Correctly:** `{neg['rejected_correctly']}` "
+                f"({neg['case_count']} synthetic hallucinations)",
+                f"- **Negative Mean Faithfulness:** `{neg['mean_faithfulness']:.4f}`",
+                "- **Negative Mean Contradiction Rate:** "
+                f"**`{neg['mean_contradiction_rate']:.4f}`**",
             ]
         )
 

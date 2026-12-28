@@ -121,3 +121,38 @@ def calibrate_abstention_threshold(
         tau += step
 
     return (best_tau, best_f1)
+
+
+def abstention_confusion_metrics(
+    expected_abstain: Sequence[bool],
+    predicted_abstain: Sequence[bool],
+) -> dict[str, int | float]:
+    """Compute binary confusion matrix and P/R/F1 treating ``abstain=True`` as positive."""
+    if not expected_abstain or not predicted_abstain:
+        raise ValueError("Both expected_abstain and predicted_abstain must be non-empty.")
+    if len(expected_abstain) != len(predicted_abstain):
+        raise ValueError(
+            "expected_abstain and predicted_abstain must have equal length, "
+            f"got {len(expected_abstain)} and {len(predicted_abstain)}."
+        )
+
+    tp = sum(1 for e, p in zip(expected_abstain, predicted_abstain, strict=True) if e and p)
+    fp = sum(1 for e, p in zip(expected_abstain, predicted_abstain, strict=True) if (not e) and p)
+    tn = sum(
+        1 for e, p in zip(expected_abstain, predicted_abstain, strict=True) if (not e) and (not p)
+    )
+    fn = sum(1 for e, p in zip(expected_abstain, predicted_abstain, strict=True) if e and (not p))
+
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    f1 = (2.0 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0
+
+    return {
+        "tp": tp,
+        "fp": fp,
+        "tn": tn,
+        "fn": fn,
+        "precision": round(precision, 4),
+        "recall": round(recall, 4),
+        "f1": round(f1, 4),
+    }

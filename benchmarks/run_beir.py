@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gc
 import json
 import math
 import re
@@ -275,11 +276,12 @@ def _evaluate_dataset_inmemory(
         rr_ms = rrf_ms + (time.perf_counter() - t3) * 1000.0
         rr_ids = [item.chunk.logical_doc_key for item, _ in paired]
 
-        for item, (_, prob) in paired:
-            if qrel.get(item.chunk.logical_doc_key, 0) > 0:
-                pos_probs.append(prob)
+        if paired:
+            top_item, (_, top_prob) = paired[0]
+            if qrel.get(top_item.chunk.logical_doc_key, 0) > 0:
+                pos_probs.append(top_prob)
             else:
-                neg_probs.append(prob)
+                neg_probs.append(top_prob)
 
         for mode_name, ranked_ids, latency in (
             ("lexical_tfidf", lex_ids, lex_ms),
@@ -316,7 +318,8 @@ def _format_markdown(report: dict[str, Any]) -> str:
         "- **Reranker:** `Xenova/ms-marco-MiniLM-L-6-v2` (`onnx/model_quantized.onnx`, top-20)",
         f"- **Fusion:** `reciprocal_rank_fusion(rrf_k={DEFAULT_RRF_K})`",
         f"- **Peak RSS RAM (combined ONNX + corpus):** **`{report['peak_rss_mb']:.1f} MB`**",
-        f"- **Dev-calibrated `tau_abstain` (`NFCorpus dev`, seed={_DEV_CALIBRATION_SEED}):** "
+        f"- **Dev-calibrated `tau_abstain` (top-1 `rerank_prob`, `NFCorpus dev`, "
+        f"seed={_DEV_CALIBRATION_SEED}):** "
         f"**`{report['calibrated_tau_abstain']:.3f}`** (F1=`{report['calibrated_dev_f1']:.4f}`)",
         "",
         "> **Honest baseline note:** `--backend inmemory` pairs an in-memory TF-IDF lexical "
@@ -379,18 +382,31 @@ def main() -> None:
         reranker,
     )
     tau_abstain, dev_f1 = calibrate_abstention_threshold(dev_pos, dev_neg)
-    print(f"  Calibrated tau_abstain={tau_abstain:.3f} (NFCorpus dev F1={dev_f1:.4f})")
+    print(f"  Calibrated top-1 tau_abstain={tau_abstain:.3f} (NFCorpus dev F1={dev_f1:.4f})")
+
+    del nf_dev
+    gc.collect()
 
     results: dict[str, Any] = {}
-    for name in args.datasets:
+    has_nfcorpus = "nfcorpus" in args.datasets
+    ordered_datasets = (
+        ["nfcorpus"] + [n for n in args.datasets if n != "nfcorpus"]
+        if has_nfcorpus
+        else list(args.datasets)
+    )
+    if not has_nfcorpus:
+        del nf_matrix, nf_lex
+        gc.collect()
+
+    for name in ordered_datasets:
         print(f"Evaluating held-out '{name}' test split ...")
         ds = _load_beir_split(name, "test", args.cache_dir)
-        matrix = (
-            nf_matrix
-            if name == "nfcorpus"
-            else _cached_doc_embeddings(ds, embedder, args.cache_dir)
-        )
-        lex = nf_lex if name == "nfcorpus" else _InMemoryTfIdfIndex(ds.doc_ids, ds.doc_texts)
+        if name == "nfcorpus":
+            matrix = nf_matrix
+            lex = nf_lex
+        else:
+            matrix = _cached_doc_embeddings(ds, embedder, args.cache_dir)
+            lex = _InMemoryTfIdfIndex(ds.doc_ids, ds.doc_texts)
         metrics, _, _ = _evaluate_dataset_inmemory(ds, matrix, lex, embedder, reranker)
         results[name] = {
             "split": "test",
@@ -402,6 +418,10 @@ def main() -> None:
             f"  {name} hybrid_rerank_minilm nDCG@10="
             f"{metrics['hybrid_rerank_minilm']['ndcg@10']:.4f}"
         )
+        del ds, matrix, lex
+        if name == "nfcorpus":
+            del nf_matrix, nf_lex
+        gc.collect()
 
     report: dict[str, Any] = {
         "backend": args.backend,

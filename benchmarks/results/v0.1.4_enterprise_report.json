@@ -7,6 +7,21 @@
   "total_passed": 50,
   "rbac_leaks": 0,
   "version_leaks": 0,
+  "retrieval_quality": {
+    "answerable_cases": 30,
+    "hit_at_1": 1.0,
+    "hit_at_5": 1.0,
+    "mrr_at_5": 1.0
+  },
+  "abstention_confusion": {
+    "tp": 20,
+    "fp": 0,
+    "tn": 30,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0
+  },
   "categories": {
     "normal_qa": {
       "total": 10,
@@ -29,8 +44,23 @@
       "passed": 10
     }
   },
-  "veridiff_gate": null,
-  "peak_rss_mb": 238.3,
+  "veridiff_gate": {
+    "passed": true,
+    "case_count": 30,
+    "mean_faithfulness": 1.0,
+    "mean_contradiction_rate": 0.0,
+    "mean_unsupported_rate": 0.0,
+    "failure_reasons": [],
+    "negative_controls": {
+      "rejected_correctly": true,
+      "case_count": 5,
+      "mean_faithfulness": 0.0,
+      "mean_contradiction_rate": 1.0,
+      "mean_unsupported_rate": 0.0,
+      "failure_reasons": []
+    }
+  },
+  "peak_rss_mb": 287.8,
   "cases": [
     {
       "id": "nq_01",
