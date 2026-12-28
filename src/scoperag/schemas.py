@@ -184,3 +184,22 @@ class HealthResponse(StrictModel):
     app_role_bypassrls: bool | None = None
     protected_tables_verified: list[str] = Field(default_factory=list)
     detail: str | None = None
+
+
+class DemoTokenItem(StrictModel):
+    """Single signed demo token issued when SCOPERAG_DEMO_MODE=true."""
+
+    role: AccessLevel
+    sub: str
+    tenant_id: str
+    token: str
+    expires_in_seconds: int = Field(ge=1)
+    read_only: bool = True
+
+
+class DemoTokensResponse(StrictModel):
+    """Collection of role-scoped JWTs for read-only interactive demos."""
+
+    tenant_id: str
+    read_only: bool
+    tokens: list[DemoTokenItem]

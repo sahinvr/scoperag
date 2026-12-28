@@ -11,13 +11,18 @@ from collections.abc import AsyncIterator
 from uuid import uuid4
 
 import pytest
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
+from scoperag.api.app import create_app
+from scoperag.api.auth import create_access_token
+from scoperag.config import Settings
 from scoperag.constants import EMBEDDING_DIM, AccessLevel
 from scoperag.db.models import Chunk, Document, QueryLog
 from scoperag.db.session import create_session_factory, rls_session
+from scoperag.generation.providers import ExtractiveGroundedProvider
 from scoperag.ingest.embedder import HashTestEmbedder
 from scoperag.ingest.service import ingest_document
 from scoperag.retrieval.reranker import LexicalTestReranker
@@ -426,3 +431,104 @@ async def test_hybrid_retrieval_rls_zero_leakage_and_version_exclusion_live(
         )
         assert all(c.chunk.access_level is AccessLevel.PUBLIC for c in pub_res.candidates)
         assert not any(c.chunk.logical_doc_key == "hr/compensation" for c in pub_res.candidates)
+
+
+async def test_api_v1_end_to_end_jwt_rls_and_sse_live(
+    app_engine: AsyncEngine,
+    seeded_tenant_prefix: str,
+) -> None:
+    secret = "live-e2e-jwt-secret-minimum-32-bytes!!"
+    tenant = f"{seeded_tenant_prefix}_e2e"
+    settings = Settings(jwt_secret=secret, rate_limit_per_minute=100, abstention_threshold=0.25)
+    app = create_app(
+        settings,
+        engine=app_engine,
+        embedder=HashTestEmbedder(),
+        reranker=LexicalTestReranker(),
+        llm_provider=ExtractiveGroundedProvider(),
+    )
+
+    pub_jwt = create_access_token(
+        Principal(sub="e2e-pub", tenant_id=tenant, role=AccessLevel.PUBLIC),
+        secret=secret,
+    )
+    eng_jwt = create_access_token(
+        Principal(sub="e2e-eng", tenant_id=tenant, role=AccessLevel.ENGINEERING),
+        secret=secret,
+    )
+    adm_jwt = create_access_token(
+        Principal(sub="e2e-adm", tenant_id=tenant, role=AccessLevel.ADMIN),
+        secret=secret,
+    )
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # Admin ingests public and admin docs via real JWT + PostgreSQL RLS.
+        for key, content, level in (
+            ("policy/refund", "# Refunds\nEnterprise refunds are valid for 14 days.", "public"),
+            ("hr/comp", "# Pay\nSenior engineer salary band starts at 120k.", "admin"),
+        ):
+            r = await client.post(
+                "/v1/documents",
+                headers={"Authorization": f"Bearer {adm_jwt}"},
+                json={
+                    "logical_doc_key": key,
+                    "title": key,
+                    "content": content,
+                    "access_level": level,
+                },
+            )
+            assert r.status_code == 200
+
+        # Engineering JWT attempting admin write -> PostgreSQL 42501 mapped to HTTP 403.
+        forbidden = await client.post(
+            "/v1/documents",
+            headers={"Authorization": f"Bearer {eng_jwt}"},
+            json={
+                "logical_doc_key": "hr/steal",
+                "title": "Blocked",
+                "content": "# Blocked\nMust fail.",
+                "access_level": "admin",
+            },
+        )
+        assert forbidden.status_code == 403
+
+        # Public query for admin salary band -> ZERO admin chunks leaked!
+        pub_q = await client.post(
+            "/v1/query",
+            headers={"Authorization": f"Bearer {pub_jwt}"},
+            json={"query": "senior engineer salary band", "stream": False},
+        )
+        assert pub_q.status_code == 200
+        pub_body = pub_q.json()
+        assert all(c["chunk"]["access_level"] == "public" for c in pub_body["candidates"])
+        assert "120k" not in pub_body["answer"]
+
+        # Admin SSE stream finds salary band with inline citation.
+        adm_sse = await client.post(
+            "/v1/query",
+            headers={"Authorization": f"Bearer {adm_jwt}"},
+            json={"query": "senior engineer salary band", "stream": True},
+        )
+        assert adm_sse.status_code == 200
+        text_body = adm_sse.text
+        assert "event: sources" in text_body
+        assert "event: token" in text_body
+        assert "event: done" in text_body
+        assert "120k" in text_body
+
+    # Verify QueryLog rows are persisted and RLS-isolated.
+    factory = create_session_factory(app_engine)
+    async with rls_session(
+        factory,
+        Principal(sub="e2e-pub", tenant_id=tenant, role=AccessLevel.PUBLIC),
+    ) as session:
+        pub_logs = (await session.execute(select(QueryLog))).scalars().all()
+        assert len(pub_logs) == 1
+        assert pub_logs[0].principal_sub == "e2e-pub"
+
+    async with rls_session(
+        factory,
+        Principal(sub="e2e-adm", tenant_id=tenant, role=AccessLevel.ADMIN),
+    ) as session:
+        adm_logs = (await session.execute(select(QueryLog))).scalars().all()
+        assert {log.principal_sub for log in adm_logs} == {"e2e-pub", "e2e-adm"}

@@ -10,9 +10,14 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from scoperag.api.limits import DailyQuotaTracker, SlidingWindowRateLimiter
+from scoperag.api.routes import router as v1_router
 from scoperag.config import Settings
 from scoperag.constants import RLS_PROTECTED_TABLES
 from scoperag.db.session import create_async_engine_from_settings, create_session_factory
+from scoperag.generation.providers import LLMProvider
+from scoperag.ingest.embedder import EmbeddingProvider
+from scoperag.retrieval.reranker import RerankerProvider
 from scoperag.schemas import HealthResponse
 
 logger = logging.getLogger(__name__)
@@ -89,12 +94,17 @@ def create_app(
     settings: Settings | None = None,
     *,
     engine: AsyncEngine | None = None,
+    embedder: EmbeddingProvider | None = None,
+    reranker: RerankerProvider | None = None,
+    llm_provider: LLMProvider | None = None,
 ) -> FastAPI:
     """Create the ScopeRAG FastAPI app instance with managed async engine lifecycle."""
     resolved_settings = settings or Settings()
     owns_engine = engine is None
     db_engine = engine or create_async_engine_from_settings(resolved_settings)
     session_factory = create_session_factory(db_engine)
+    rate_limiter = SlidingWindowRateLimiter(resolved_settings.rate_limit_per_minute)
+    quota_tracker = DailyQuotaTracker(resolved_settings.daily_llm_quota)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -119,6 +129,11 @@ def create_app(
     app.state.settings = resolved_settings
     app.state.engine = db_engine
     app.state.session_factory = session_factory
+    app.state.embedder = embedder
+    app.state.reranker = reranker
+    app.state.llm_provider = llm_provider
+    app.state.rate_limiter = rate_limiter
+    app.state.quota_tracker = quota_tracker
 
     @app.get("/health", response_model=HealthResponse, tags=["system"])
     async def health() -> HealthResponse:
@@ -126,5 +141,7 @@ def create_app(
             app.state.session_factory,
             resolved_settings.app_version,
         )
+
+    app.include_router(v1_router)
 
     return app

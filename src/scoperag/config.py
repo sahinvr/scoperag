@@ -18,7 +18,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_version: str = "0.1.2"
+    app_version: str = "0.1.3"
     database_url: str = "postgresql+asyncpg://scoperag_app:scoperag_app_dev@localhost:5432/scoperag"
     admin_database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/scoperag"
 
@@ -27,12 +27,22 @@ class Settings(BaseSettings):
 
     demo_mode: bool = False
     demo_read_only: bool = True
+    demo_tenant_id: str = "demo"
+    demo_token_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
 
     llm_provider: Literal["extractive", "gemini", "openai_compat"] = "extractive"
+    llm_api_key: str | None = None
+    llm_model: str = "gemini-2.5-flash"
+    llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    llm_timeout_seconds: float = Field(default=30.0, gt=0.0)
+
+    abstention_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
     hnsw_iterative_scan: Literal["off", "relaxed_order", "strict_order"] = "relaxed_order"
 
     rate_limit_per_minute: int = Field(default=15, ge=1)
     daily_llm_quota: int = Field(default=200, ge=0)
+    max_ingest_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
+    trust_proxy_headers: bool = False
 
     pool_size: int = Field(default=5, ge=1)
     max_overflow: int = Field(default=10, ge=0)
