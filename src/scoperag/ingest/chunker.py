@@ -258,6 +258,33 @@ def _split_oversized_table(
     return chunks
 
 
+def _slice_oversized_token(word: str, counter: TokenCounter, body_budget: int) -> list[str]:
+    """Deterministically slice an unbreakable token so every piece fits ``<= body_budget``."""
+    pieces: list[str] = []
+    pos = 0
+    length = len(word)
+    while pos < length:
+        remaining = word[pos:]
+        if counter.count_tokens(remaining) <= body_budget:
+            pieces.append(remaining)
+            break
+
+        # Binary search for the longest prefix within body_budget (at least 1 char).
+        low = 1
+        high = len(remaining) - 1
+        best = 1
+        while low <= high:
+            mid = (low + high) // 2
+            if counter.count_tokens(remaining[:mid]) <= body_budget:
+                best = mid
+                low = mid + 1
+            else:
+                high = mid - 1
+        pieces.append(remaining[:best])
+        pos += best
+    return pieces
+
+
 def _split_by_words(text: str, counter: TokenCounter, body_budget: int) -> list[str]:
     words = text.split()
     if not words:
@@ -265,20 +292,17 @@ def _split_by_words(text: str, counter: TokenCounter, body_budget: int) -> list[
     chunks: list[str] = []
     current: list[str] = []
     for word in words:
+        if counter.count_tokens(word) > body_budget:
+            if current:
+                chunks.append(" ".join(current))
+                current = []
+            chunks.extend(_slice_oversized_token(word, counter, body_budget))
+            continue
+
         trial = " ".join([*current, word])
         if current and counter.count_tokens(trial) > body_budget:
             chunks.append(" ".join(current))
             current = [word]
-        elif counter.count_tokens(word) > body_budget:
-            # Hard character slice for unbreakable tokens (e.g., long base64/URL strings).
-            approx_chars = max(1, body_budget)
-            for start in range(0, len(word), approx_chars):
-                piece = word[start : start + approx_chars]
-                if counter.count_tokens(piece) <= body_budget:
-                    chunks.append(piece)
-                else:
-                    half = max(1, len(piece) // 2)
-                    chunks.extend([piece[:half], piece[half:]])
         else:
             current.append(word)
     if current:

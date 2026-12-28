@@ -226,3 +226,21 @@ def test_hf_token_counter_adapter() -> None:
     counter = HfTokenCounter(_FakeTokenizer())
     assert counter.count_tokens("") == 0
     assert counter.count_tokens("hello") == 4
+
+
+def test_chunk_document_slices_unbreakable_token_after_normal_words_within_cap() -> None:
+    class _StrictCharCounter:
+        # Simulates a worst-case subword tokenizer where every 2 chars ≈ 1 token.
+        def count_tokens(self, text: str) -> int:
+            return (len(text) + 1) // 2 if text else 0
+
+    huge_blob = "a/b" * 180  # 540 chars -> 270 tokens
+    parsed = parse_markdown(f"# Sec\nshort prefix {huge_blob} tail", title="Doc")
+    counter = _StrictCharCounter()
+
+    drafts = chunk_document(parsed, token_counter=counter, max_tokens=64, overlap_tokens=8)
+    assert len(drafts) >= 5
+    for draft in drafts:
+        formatted = format_chunk_for_embedding(draft.section_breadcrumb, draft.content)
+        assert counter.count_tokens(formatted) <= 64
+        assert draft.token_count <= 64

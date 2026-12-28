@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -55,10 +57,14 @@ async def ingest_document(
         source_format=request.source_format,
     )
 
-    existing_stmt = select(Document).where(
-        Document.tenant_id == principal.tenant_id,
-        Document.logical_doc_key == request.logical_doc_key,
-        Document.status == DocumentStatus.ACTIVE.value,
+    existing_stmt = (
+        select(Document)
+        .where(
+            Document.tenant_id == principal.tenant_id,
+            Document.logical_doc_key == request.logical_doc_key,
+            Document.status == DocumentStatus.ACTIVE.value,
+        )
+        .with_for_update()
     )
     existing = (await session.execute(existing_stmt)).scalar_one_or_none()
 
@@ -81,6 +87,24 @@ async def ingest_document(
             no_op=True,
         )
 
+    # Chunk and embed BEFORE mutating existing rows so embedding failures never
+    # leave partial state updates and CPU work does not block the async event loop.
+    drafts = chunk_document(parsed, token_counter=token_counter)
+    if not drafts:
+        raise ValueError("Document produced zero searchable chunks after parsing.")
+
+    texts_to_embed = [
+        format_chunk_for_embedding(draft.section_breadcrumb, draft.content) for draft in drafts
+    ]
+    embeddings = await asyncio.to_thread(embedder.embed_passages, texts_to_embed)
+    if len(embeddings) != len(drafts):
+        raise ValueError(f"Embedder returned {len(embeddings)} vectors for {len(drafts)} chunks.")
+    for vec in embeddings:
+        if len(vec) != EMBEDDING_DIM:
+            raise ValueError(
+                f"Expected embedding vector of length {EMBEDDING_DIM}, got {len(vec)}."
+            )
+
     superseded_id = None
     if existing is not None:
         superseded_id = existing.id
@@ -101,22 +125,6 @@ async def ingest_document(
         )
         max_version = (await session.execute(max_ver_stmt)).scalar_one_or_none()
         next_version = int(max_version or 0) + 1
-
-    drafts = chunk_document(parsed, token_counter=token_counter)
-    if not drafts:
-        raise ValueError("Document produced zero searchable chunks after parsing.")
-
-    texts_to_embed = [
-        format_chunk_for_embedding(draft.section_breadcrumb, draft.content) for draft in drafts
-    ]
-    embeddings = embedder.embed_passages(texts_to_embed)
-    if len(embeddings) != len(drafts):
-        raise ValueError(f"Embedder returned {len(embeddings)} vectors for {len(drafts)} chunks.")
-    for vec in embeddings:
-        if len(vec) != EMBEDDING_DIM:
-            raise ValueError(
-                f"Expected embedding vector of length {EMBEDDING_DIM}, got {len(vec)}."
-            )
 
     new_doc = Document(
         tenant_id=principal.tenant_id,

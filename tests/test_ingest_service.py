@@ -149,10 +149,50 @@ async def test_ingest_document_supersedes_and_flushes_before_new_active_insert()
     assert embedder.call_count == 1
 
     # Ordering guarantee: mark old chunks inactive & flush MUST precede adding new active Document.
+    assert "FOR UPDATE" in session.executed_sql[0].upper()
     update_idx = session.events.index("update_chunks_inactive")
     first_flush_idx = session.events.index("flush")
     add_doc_idx = session.events.index("add_document")
     assert update_idx < first_flush_idx < add_doc_idx
+
+
+async def test_ingest_document_embed_failure_leaves_existing_doc_active() -> None:
+    class _FailingEmbedder(HashTestEmbedder):
+        def embed_passages(self, texts: Sequence[str]) -> list[list[float]]:
+            raise RuntimeError("ONNX inference crashed")
+
+    existing = Document(
+        id=uuid4(),
+        tenant_id="acme",
+        logical_doc_key="policy/refund",
+        title="Refund Policy",
+        version=1,
+        status=DocumentStatus.ACTIVE.value,
+        access_level=AccessLevel.PUBLIC.value,
+        content_sha256=compute_content_sha256("# Refund\n30 days."),
+        source_format="markdown",
+        metadata_json={},
+    )
+    session = _FakeAsyncSession(execute_results=[existing])
+    principal = Principal(sub="adm-1", tenant_id="acme", role=AccessLevel.ADMIN)
+    req = DocumentIngestRequest(
+        logical_doc_key="policy/refund",
+        title="Refund Policy",
+        content="# Refund\n14 days.",
+        access_level=AccessLevel.PUBLIC,
+    )
+
+    with pytest.raises(RuntimeError, match="ONNX inference crashed"):
+        await ingest_document(
+            session,  # type: ignore[arg-type]
+            principal,
+            req,
+            embedder=_FailingEmbedder(),
+        )
+
+    assert existing.status == DocumentStatus.ACTIVE.value
+    assert "update_chunks_inactive" not in session.events
+    assert session.added == []
 
 
 async def test_ingest_document_rejects_bad_embedder_dim_and_missing_pdf_bytes() -> None:

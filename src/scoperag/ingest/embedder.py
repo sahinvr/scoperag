@@ -6,6 +6,7 @@ import hashlib
 import os
 import resource
 import sys
+import threading
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Protocol
@@ -133,6 +134,8 @@ class OnnxBgeEmbedder:
         self._query_prefix = query_prefix
         self._session = session
         self._tokenizer = tokenizer
+        self._count_tokenizer: Any | None = tokenizer
+        self._load_lock = threading.Lock()
 
     @property
     def dimension(self) -> int:
@@ -140,45 +143,60 @@ class OnnxBgeEmbedder:
 
     @property
     def tokenizer(self) -> Any:
-        """Expose the loaded tokenizer for exact ``HfTokenCounter`` chunk budgeting."""
+        """Expose the loaded (truncated/padded) encoding tokenizer."""
         self._ensure_loaded()
         return self._tokenizer
+
+    @property
+    def counting_tokenizer(self) -> Any:
+        """Expose an untruncated tokenizer handle for exact ``HfTokenCounter`` budgeting."""
+        self._ensure_loaded()
+        return self._count_tokenizer
 
     def _ensure_loaded(self) -> None:
         if self._session is not None and self._tokenizer is not None:
             return
 
-        model_path, tokenizer_path = resolve_embedding_model_files(
-            repo_id=self._repo_id,
-            onnx_filename=self._onnx_filename,
-            cache_dir=self._cache_dir,
-            local_files_only=self._local_files_only,
-        )
+        with self._load_lock:
+            if self._session is not None and self._tokenizer is not None:
+                return
 
-        import onnxruntime as ort
-
-        if self._tokenizer is None:
-            import tokenizers as tok_mod
-
-            raw_tok: Any = tok_mod.Tokenizer.from_file(str(tokenizer_path))
-            if hasattr(raw_tok, "compile") and hasattr(tok_mod, "Truncation"):
-                raw_tok.truncation = tok_mod.Truncation(max_length=self._max_length)
-                raw_tok.padding = tok_mod.Padding(pad_id=0, pad_token="[PAD]")
-                self._tokenizer = raw_tok.compile()
-            else:
-                raw_tok.enable_truncation(max_length=self._max_length)
-                raw_tok.enable_padding(pad_id=0, pad_token="[PAD]")
-                self._tokenizer = raw_tok
-
-        if self._session is None:
-            options = ort.SessionOptions()
-            options.intra_op_num_threads = min(4, os.cpu_count() or 1)
-            options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-            self._session = ort.InferenceSession(
-                str(model_path),
-                sess_options=options,
-                providers=["CPUExecutionProvider"],
+            model_path, tokenizer_path = resolve_embedding_model_files(
+                repo_id=self._repo_id,
+                onnx_filename=self._onnx_filename,
+                cache_dir=self._cache_dir,
+                local_files_only=self._local_files_only,
             )
+
+            import onnxruntime as ort
+
+            if self._tokenizer is None:
+                import tokenizers as tok_mod
+
+                raw_tok: Any = tok_mod.Tokenizer.from_file(str(tokenizer_path))
+                count_tok: Any = tok_mod.Tokenizer.from_file(str(tokenizer_path))
+                if hasattr(raw_tok, "compile") and hasattr(tok_mod, "Truncation"):
+                    raw_tok.truncation = tok_mod.Truncation(max_length=self._max_length)
+                    raw_tok.padding = tok_mod.Padding(pad_id=0, pad_token="[PAD]")
+                    self._tokenizer = raw_tok.compile()
+                    self._count_tokenizer = count_tok.compile()
+                else:
+                    raw_tok.enable_truncation(max_length=self._max_length)
+                    raw_tok.enable_padding(pad_id=0, pad_token="[PAD]")
+                    self._tokenizer = raw_tok
+                    self._count_tokenizer = count_tok
+            elif self._count_tokenizer is None:
+                self._count_tokenizer = self._tokenizer
+
+            if self._session is None:
+                options = ort.SessionOptions()
+                options.intra_op_num_threads = min(4, os.cpu_count() or 1)
+                options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+                self._session = ort.InferenceSession(
+                    str(model_path),
+                    sess_options=options,
+                    providers=["CPUExecutionProvider"],
+                )
 
     def _encode_batch(self, texts: Sequence[str]) -> list[list[float]]:
         self._ensure_loaded()

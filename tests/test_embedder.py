@@ -138,3 +138,76 @@ def test_resolve_embedding_model_files_direct_cache_and_offline_error(
     )
     assert resolved_model == model_file
     assert resolved_tok == tok_file
+
+
+def test_onnx_bge_embedder_counting_tokenizer_and_thread_safe_load(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+    import time
+
+    from scoperag.ingest import embedder as emb_mod
+
+    tok = _FakeTokenizer()
+    sess = _FakeSession(["input_ids", "attention_mask"])
+    direct = OnnxBgeEmbedder(session=sess, tokenizer=tok)
+    assert direct.counting_tokenizer is tok
+
+    load_calls = 0
+
+    def _slow_resolve(**_kwargs: Any) -> tuple[Path, Path]:
+        nonlocal load_calls
+        load_calls += 1
+        time.sleep(0.02)
+        return (Path("/fake/model.onnx"), Path("/fake/tokenizer.json"))
+
+    class _LegacyTok:
+        def enable_truncation(self, **_k: Any) -> None:
+            return None
+
+        def enable_padding(self, **_k: Any) -> None:
+            return None
+
+    class _FakeTokMod:
+        class Tokenizer:
+            @staticmethod
+            def from_file(_path: str) -> Any:
+                return _LegacyTok()
+
+        class Truncation:
+            def __init__(self, max_length: int) -> None:
+                self.max_length = max_length
+
+        class Padding:
+            def __init__(self, pad_id: int, pad_token: str) -> None:
+                self.pad_id = pad_id
+                self.pad_token = pad_token
+
+    class _FakeOrtMod:
+        class GraphOptimizationLevel:
+            ORT_ENABLE_ALL = 99
+
+        class SessionOptions:
+            def __init__(self) -> None:
+                self.intra_op_num_threads = 1
+                self.graph_optimization_level = 0
+
+        @staticmethod
+        def InferenceSession(_path: str, **_kwargs: Any) -> _FakeSession:
+            return _FakeSession(["input_ids", "attention_mask"])
+
+    import sys
+
+    monkeypatch.setattr(emb_mod, "resolve_embedding_model_files", _slow_resolve)
+    monkeypatch.setitem(sys.modules, "onnxruntime", _FakeOrtMod)
+    monkeypatch.setitem(sys.modules, "tokenizers", _FakeTokMod)
+
+    lazy = OnnxBgeEmbedder()
+    threads = [threading.Thread(target=lazy._ensure_loaded) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert load_calls == 1
+    assert lazy.counting_tokenizer is not lazy.tokenizer
