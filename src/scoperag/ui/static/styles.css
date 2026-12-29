@@ -1046,6 +1046,10 @@
 }
 
 @layer utilities {
+  [hidden] {
+    display: none;
+  }
+
   .visually-hidden:where(:not(:focus):not(:active)) {
     position: absolute;
     inline-size: 1px;

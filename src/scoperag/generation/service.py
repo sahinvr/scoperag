@@ -141,6 +141,7 @@ async def run_query(
     abstention_threshold: float = 0.25,
     iterative_scan: str = "relaxed_order",
     quota_tracker: DailyQuotaTracker | None = None,
+    rerank_top_n: int | None = None,
 ) -> QueryResponse:
     """Execute a non-streaming grounded RAG query with pool-safe RLS transactions."""
     trace_id = f"tr_{uuid4().hex}"
@@ -155,6 +156,7 @@ async def run_query(
             top_k=request.top_k,
             embedder=embedder,
             reranker=reranker,
+            rerank_top_n=rerank_top_n,
         )
 
     abstained, abstain_reason = evaluate_abstention(retrieval, abstention_threshold)
@@ -234,6 +236,7 @@ async def stream_query(
     abstention_threshold: float = 0.25,
     iterative_scan: str = "relaxed_order",
     quota_tracker: DailyQuotaTracker | None = None,
+    rerank_top_n: int | None = None,
 ) -> AsyncIterator[str]:
     """Stream grounded RAG results as SSE: ``sources -> token -> done``."""
     trace_id = f"tr_{uuid4().hex}"
@@ -248,6 +251,7 @@ async def stream_query(
             top_k=request.top_k,
             embedder=embedder,
             reranker=reranker,
+            rerank_top_n=rerank_top_n,
         )
 
     abstained, abstain_reason = evaluate_abstention(retrieval, abstention_threshold)

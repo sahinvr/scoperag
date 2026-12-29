@@ -2,7 +2,7 @@
 
 **Production-grade, RBAC- and version-aware hybrid RAG engine** powered by **PostgreSQL 16 + `pgvector`**, **fail-closed Row-Level Security (RLS)**, **PostgreSQL FTS (`tsvector`)**, **local quantized ONNX Runtime** (no PyTorch), a **zero-Node split-pane Web UI**, and an **offline `VeriDiff` faithfulness CI gate**.
 
-> **Status:** `v0.1.6` — Production hardening, Neon Free + Render Free deployment blueprints, and flagship benchmarks complete. *(Live Demo URL & UI screenshots will be added immediately after cloud deployment.)*
+> **Live Demo:** **[https://scoperag-demo.onrender.com](https://scoperag-demo.onrender.com)** *(Hosted on Neon Free `pgvector 0.8.7` with `FORCE RLS` + Render Free Docker + Gemini 2.5 Flash with automatic `extractive_fallback`. Render Free spins down after 15 min idle; first wake takes ~45–60s.)*
 
 ## Why ScopeRAG?
 
@@ -13,6 +13,18 @@ Most demo RAG apps skip the exact failure modes that break enterprise deployment
 - **Two-stage hybrid retrieval + local ONNX reranking:** Combines `pgvector` HNSW (with `pgvector >= 0.8` `hnsw.iterative_scan = 'relaxed_order'`) and honest **PostgreSQL FTS (`tsvector` + `ts_rank_cd` with `AND → OR` fallback)** via Reciprocal Rank Fusion (`k=60`), reranked locally by quantized **`Xenova/ms-marco-MiniLM-L-6-v2`**.
 - **Grounded streaming & security guardrails:** HS256 JWT auth, opt-in read-only demo tokens, strict CSP with per-request nonces + `require-trusted-types-for 'script'`, zero dangerous DOM sinks, SSE streaming (`sources → token → done`), `[1][2]` citation validation, prompt-injection escaping, confidence-based abstention gate, IP rate limiting, and daily UTC LLM quota with automatic extractive fallback.
 - **Zero-leakage evaluation:** Separates external **BEIR** retrieval ablation (`NFCorpus`, `SciFact`) from the 18-doc / 50-case enterprise RBAC/version/abstention suite and verifies both **positive** and **synthetic hallucination negative controls** with offline `VeriDiff`.
+
+## Live Split-Pane UI & PostgreSQL RLS Proof
+
+Both screenshots below are captured directly from **[https://scoperag-demo.onrender.com](https://scoperag-demo.onrender.com)** running the exact same query (`"What is the Senior Software Engineer L5 salary band?"`) under two different signed JWT roles:
+
+### `role: admin` (Light Theme) — Grounded Answer & Retrieval Inspector
+![ScopeRAG Admin Light Mode — Grounded answer with verified citation and Retrieval Inspector](docs/screenshots/live-admin-light.png)
+*Authorized corpus `18` active (`21` total versions). `gemini:gemini-2.5-flash` streams the cited answer with inline `[1]` inspection, `Vector #1 (0.839)`, `PG FTS #1`, `RRF 0.0328`, and `Rerank 1.000`.*
+
+### `role: public` (Dark Theme) — Fail-Closed RBAC & Abstention Gate
+![ScopeRAG Public Dark Mode — Abstained with zero unauthorized salary leakage](docs/screenshots/live-public-abstained-dark.png)
+*Authorized corpus `7` active (`9` total versions). PostgreSQL RLS excludes admin chunks before search, returning `Rerank 0.000` on public rows and triggering `low_rerank_confidence (0.000 < 0.250)` with zero leakage.*
 
 ## Architecture
 

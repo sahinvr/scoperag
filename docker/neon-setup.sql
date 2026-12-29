@@ -1,26 +1,16 @@
--- ScopeRAG Neon Free PostgreSQL 16/17 setup script (run in Neon SQL Editor).
--- IMPORTANT: Replace CHANGE_ME_STRONG_PASSWORD with a unique random password before executing.
--- This creates a strictly restricted runtime role with NOBYPASSRLS so FORCE ROW LEVEL SECURITY
--- cannot be bypassed by application code.
+-- ScopeRAG Neon Free PostgreSQL 16 setup script (run in Neon SQL Editor).
+-- IMPORTANT: Replace CHANGE_ME_STRONG_PASSWORD with a unique random alphanumeric password
+-- before executing. Omit explicit NOSUPERUSER/NOBYPASSRLS flags during CREATE ROLE because
+-- managed Neon's neondb_owner is not a global superuser; PostgreSQL defaults both rolsuper
+-- and rolbypassrls to FALSE. NEVER create scoperag_app via the Neon Console Roles UI, which
+-- attaches neon_superuser (BYPASSRLS).
 
 CREATE EXTENSION IF NOT EXISTS vector;
 
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'scoperag_app') THEN
-        CREATE ROLE scoperag_app
-            LOGIN
-            PASSWORD 'CHANGE_ME_STRONG_PASSWORD'
-            NOSUPERUSER
-            NOCREATEDB
-            NOCREATEROLE
-            NOBYPASSRLS;
-    ELSE
-        ALTER ROLE scoperag_app
-            NOSUPERUSER
-            NOCREATEDB
-            NOCREATEROLE
-            NOBYPASSRLS;
+        CREATE ROLE scoperag_app LOGIN PASSWORD 'CHANGE_ME_STRONG_PASSWORD';
     END IF;
 END
 $$;
@@ -34,7 +24,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
     GRANT USAGE, SELECT ON SEQUENCES TO scoperag_app;
 
--- Confirm rolbypassrls is FALSE before running migrations and starting the API:
+-- Confirm BOTH rolsuper and rolbypassrls are FALSE before running migrations and starting the API:
 SELECT rolname, rolsuper, rolbypassrls
 FROM pg_roles
 WHERE rolname = 'scoperag_app';

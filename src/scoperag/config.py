@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=30.0, gt=0.0)
 
     abstention_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
+    rerank_top_n: int | None = Field(default=None, ge=1, le=100)
     hnsw_iterative_scan: Literal["off", "relaxed_order", "strict_order"] = "relaxed_order"
 
     rate_limit_per_minute: int = Field(default=15, ge=1)

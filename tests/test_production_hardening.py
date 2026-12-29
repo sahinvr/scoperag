@@ -81,11 +81,21 @@ def test_deploy_blueprints_and_neon_sql_safety() -> None:
     assert "healthCheckPath: /health" in render_yaml
     assert "SCOPERAG_REQUIRE_PRODUCTION_SECRET" in render_yaml
     assert "SCOPERAG_TRUST_PROXY_HEADERS" in render_yaml
+    assert "SCOPERAG_RERANK_TOP_N" in render_yaml
     assert "sync: false" in render_yaml
     assert "AIza" not in render_yaml
 
     neon_sql = (REPO_ROOT / "docker" / "neon-setup.sql").read_text(encoding="utf-8")
     assert "CREATE EXTENSION IF NOT EXISTS vector" in neon_sql
-    assert "NOBYPASSRLS" in neon_sql
-    assert "NOSUPERUSER" in neon_sql
+    assert "CREATE ROLE scoperag_app LOGIN PASSWORD 'CHANGE_ME_STRONG_PASSWORD';" in neon_sql
+    assert "rolbypassrls" in neon_sql
     assert "CHANGE_ME_STRONG_PASSWORD" in neon_sql
+
+
+def test_settings_rerank_top_n_bounds() -> None:
+    assert Settings().rerank_top_n is None
+    assert Settings(rerank_top_n=8).rerank_top_n == 8
+    with pytest.raises(ValueError):
+        Settings(rerank_top_n=0)
+    with pytest.raises(ValueError):
+        Settings(rerank_top_n=101)

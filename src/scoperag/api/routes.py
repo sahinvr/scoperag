@@ -379,6 +379,7 @@ async def query_documents(
             abstention_threshold=settings.abstention_threshold,
             iterative_scan=settings.hnsw_iterative_scan,
             quota_tracker=quota_tracker,
+            rerank_top_n=settings.rerank_top_n,
         )
         return StreamingResponse(
             sse_gen,
@@ -399,4 +400,5 @@ async def query_documents(
         abstention_threshold=settings.abstention_threshold,
         iterative_scan=settings.hnsw_iterative_scan,
         quota_tracker=quota_tracker,
+        rerank_top_n=settings.rerank_top_n,
     )

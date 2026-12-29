@@ -31,6 +31,8 @@ services:
         value: "3"
       - key: SCOPERAG_HNSW_ITERATIVE_SCAN
         value: "relaxed_order"
+      - key: SCOPERAG_RERANK_TOP_N
+        value: "8"
       - key: SCOPERAG_DATABASE_URL
         sync: false
       - key: SCOPERAG_JWT_SECRET
