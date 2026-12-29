@@ -1,52 +1,66 @@
 # ScopeRAG
 
-**Production-grade, RBAC- and version-aware hybrid RAG engine** powered by **PostgreSQL 16 + `pgvector`**, **fail-closed Row-Level Security (RLS)**, **PostgreSQL FTS (`tsvector`)**, **local quantized ONNX Runtime** (no PyTorch), a **zero-Node split-pane Web UI**, and an **offline `VeriDiff` faithfulness CI gate**.
+**Ask questions across company documents without leaking confidential data to the wrong role or citing outdated policies.** ScopeRAG is a lightweight, self-hostable AI search and Q&A engine built on PostgreSQL, hybrid search, and local ONNX models — with a live interactive web UI and strict database-level access control.
 
-> **Live Demo:** **[https://scoperag-demo.onrender.com](https://scoperag-demo.onrender.com)** *(Hosted on Neon Free `pgvector 0.8.7` with `FORCE RLS` + Render Free Docker + Gemini 2.5 Flash with automatic `extractive_fallback`. Render Free spins down after 15 min idle; first wake takes ~45–60s.)*
+> **Try the Live Demo:** **[https://scoperag-demo.onrender.com](https://scoperag-demo.onrender.com)**
+> *Hosted on free-tier infrastructure (Neon PostgreSQL + Render + Gemini 2.5 Flash with automatic offline fallback). If the app has been idle for 15 minutes, the first load takes ~45–60 seconds to wake up.*
 
-## Why ScopeRAG?
+---
 
-Most demo RAG apps skip the exact failure modes that break enterprise deployments:
+## Try the Live Demo in 30 Seconds
 
-- **Database-enforced RBAC & tenant isolation:** Hierarchical access (`public` ⊂ `engineering` ⊂ `admin`) and multi-tenant isolation are enforced inside PostgreSQL via `FORCE ROW LEVEL SECURITY` (`USING` + `WITH CHECK`) across `documents`, `chunks`, and `query_logs` using a `NOBYPASSRLS` runtime role and transaction-local `set_config(..., true)` — zero cross-tenant or cross-role leakage even across pooled `asyncpg` connections.
-- **Atomic version superseding (`v1 → v2`):** Re-ingesting a logical document key computes `SHA-256` (no-op on unchanged content) and atomically marks the old version `is_active = false`, excluding superseded chunks from the partial HNSW index (`WHERE is_active = true`).
-- **Two-stage hybrid retrieval + local ONNX reranking:** Combines `pgvector` HNSW (with `pgvector >= 0.8` `hnsw.iterative_scan = 'relaxed_order'`) and honest **PostgreSQL FTS (`tsvector` + `ts_rank_cd` with `AND → OR` fallback)** via Reciprocal Rank Fusion (`k=60`), reranked locally by quantized **`Xenova/ms-marco-MiniLM-L-6-v2`**.
-- **Grounded streaming & security guardrails:** HS256 JWT auth, opt-in read-only demo tokens, strict CSP with per-request nonces + `require-trusted-types-for 'script'`, zero dangerous DOM sinks, SSE streaming (`sources → token → done`), `[1][2]` citation validation, prompt-injection escaping, confidence-based abstention gate, IP rate limiting, and daily UTC LLM quota with automatic extractive fallback.
-- **Zero-leakage evaluation:** Separates external **BEIR** retrieval ablation (`NFCorpus`, `SciFact`) from the 18-doc / 50-case enterprise RBAC/version/abstention suite and verifies both **positive** and **synthetic hallucination negative controls** with offline `VeriDiff`.
+The demo comes preloaded with **NovaCloud**, a fictional company knowledge base containing **18 documents** across **3 access levels** (`public`, `engineering`, `admin`), including **3 older policy versions (`v1`) replaced by newer ones (`v2`)**.
 
-## Live Split-Pane UI & PostgreSQL RLS Proof
+1. **Start as `Public` (`7` visible documents):** click **RBAC trap** (*"What is the Senior Software Engineer L5 salary band?"*).
+   → ScopeRAG refuses to answer (`Abstained`) because `public` users cannot access `admin` salary docs.
+2. **Switch the top bar to `Admin` (`18` visible documents):** the same question runs automatically.
+   → ScopeRAG answers **`$145,000 to $175,000 USD [1]`** with verified source citations.
+3. **Click `[1]` inside the answer:** the right-hand **Retrieval Inspector** highlights and opens the exact paragraph that backs the answer, along with its search scores and stage latencies.
+4. **Try the other one-click scenarios:**
+   - **Version v1 to v2** — confirms the outdated 30-day refund policy is ignored in favor of the active 14-day policy.
+   - **Exact code ERR-4092** — switches to an engineering incident code (visible to `Engineering` and `Admin`, hidden from `Public`).
+   - **Out-of-scope abstention** — asks an unrelated question to show the confidence gate refusing to guess.
+5. **Click `Authorized corpus`:** view the exact list of documents your current role is allowed to see (including `active` vs. `superseded` versions).
 
-Both screenshots below are captured directly from **[https://scoperag-demo.onrender.com](https://scoperag-demo.onrender.com)** running the exact same query (`"What is the Senior Software Engineer L5 salary band?"`) under two different signed JWT roles:
+---
 
-### `role: admin` (Light Theme) — Grounded Answer & Retrieval Inspector
+## See It in Action
+
+Both screenshots below are captured directly from **[https://scoperag-demo.onrender.com](https://scoperag-demo.onrender.com)** running the exact same question under two different roles:
+
+### `Admin` role (Light theme) — Grounded answer & source inspector
 ![ScopeRAG Admin Light Mode — Grounded answer with verified citation and Retrieval Inspector](docs/screenshots/live-admin-light.png)
-*Authorized corpus `18` active (`21` total versions). `gemini:gemini-2.5-flash` streams the cited answer with inline `[1]` inspection, `Vector #1 (0.839)`, `PG FTS #1`, `RRF 0.0328`, and `Rerank 1.000`.*
+*Sees 18 active documents (21 total versions). Answers `$145,000 to $175,000 USD [1]` using `gemini-2.5-flash` with `Rerank 1.000` (`4049 ms` on a 0.1-vCPU free container) and opens the exact source chunk on click.*
 
-### `role: public` (Dark Theme) — Fail-Closed RBAC & Abstention Gate
+### `Public` role (Dark theme) — Access blocked & zero leakage
 ![ScopeRAG Public Dark Mode — Abstained with zero unauthorized salary leakage](docs/screenshots/live-public-abstained-dark.png)
-*Authorized corpus `7` active (`9` total versions). PostgreSQL RLS excludes admin chunks before search, returning `Rerank 0.000` on public rows and triggering `low_rerank_confidence (0.000 < 0.250)` with zero leakage.*
+*Sees only 7 active documents (9 total versions). Admin documents are excluded by PostgreSQL before search, scoring `Rerank 0.000` and triggering safe abstention (`LLM 0.0 ms`, zero salary leaked).*
 
-## Architecture
+---
 
-```mermaid
-flowchart LR
-    UI["Split-Pane Web UI (Zero Node, Strict CSP)"] --> API["FastAPI Async API (JWT, Rate Limit, Quota)"]
-    API --> EMB["ONNX BGE-small-en-v1.5 (384-d)"]
-    API -->|"set_config(..., true)"| PG["PostgreSQL 16 + pgvector (NOBYPASSRLS + FORCE RLS)"]
-    subgraph PG
-        DOCS["documents (SHA-256 v1 -> v2)"]
-        CHUNKS["chunks (Partial HNSW + GIN tsvector)"]
-        LOGS["query_logs"]
-    end
-    PG --> RRF["Reciprocal Rank Fusion (k=60)"]
-    RRF --> RR["ONNX MiniLM-L-6-v2 Reranker"]
-    RR --> GATE["Abstention Gate (rerank_prob)"]
-    GATE --> GEN["Gemini / OpenAI-Compat / Extractive SSE"]
-```
+## What ScopeRAG Solves
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for locked schema contracts and [ROADMAP.md](ROADMAP.md) for the full `v0.1.0` → `v0.1.6` history.
+Most starter RAG demos skip the problems that actually break real company deployments:
 
-## Verified Benchmarks
+- **Role-based security inside the database:** Access rules (`public` ⊂ `engineering` ⊂ `admin`) are enforced directly by PostgreSQL Row-Level Security — even if application code has a bug, the database refuses to return unauthorized rows.
+- **No outdated answers:** Uploading an updated document automatically detects changes (`SHA-256`), creates a new version (`v2`), and excludes the old version (`v1`) from active search.
+- **Answers you can trust (and safe refusals):** Every claim carries inline `[1][2]` citations pointing to exact source chunks. When evidence is weak or hidden by permissions, ScopeRAG says *"I cannot answer"* instead of guessing.
+- **Small, simple footprint:** Runs as just **2 services** (FastAPI + PostgreSQL with `pgvector`). No PyTorch, no GPU, and no separate vector database — under **300 MB RAM** at runtime.
+
+---
+
+## Key Results at a Glance
+
+| Check | Result | What It Means |
+| :--- | :--- | :--- |
+| Unauthorized role leaks (RBAC traps) | **`0 / 10` (0.0%)** | Zero confidential rows leaked to lower roles |
+| Outdated `v1` policy leaks | **`0 / 10` (0.0%)** | Only the latest active document version is retrieved |
+| Enterprise safety & QA suite | **`50 / 50` (100%)** | `Hit@1 = 1.0000`, `MRR@5 = 1.0000`, abstention `F1 = 1.0000` |
+| Hallucination detection (`VeriDiff`) | **`5 / 5` caught** | Flags contradicted answers (`1.0000` contradiction rate); grounded answers pass at `1.0000` |
+| Runtime memory (API + local ONNX models) | **`287.8 MB` RSS** | Fits comfortably on free 512 MB cloud containers (model files: `196.5 MB`) |
+
+<details>
+<summary><strong>View full BEIR (NFCorpus &amp; SciFact), Enterprise &amp; VeriDiff benchmark tables</strong></summary>
 
 ### 1. External BEIR 4-Way Retrieval Ablation
 
@@ -77,7 +91,7 @@ Evaluated with ScopeRAG's real quantized ONNX `Xenova/bge-small-en-v1.5` embedde
 
 ### 2. Enterprise 18-Doc (21 Versions) / 50-Case Safety & Quality Suite
 
-Source report: [v0.1.4_enterprise_report.md](benchmarks/results/v0.1.4_enterprise_report.md) (`tau_abstain = 0.250`, runtime peak RSS **`287.8 MB`**; combined ONNX model-only footprint **`196.5 MB`**).
+Source report: [v0.1.4_enterprise_report.md](benchmarks/results/v0.1.4_enterprise_report.md) (`tau_abstain = 0.250`, runtime peak RSS **`287.8 MB`**).
 
 | Category | Passed | Total | Rate |
 | :--- | ---: | ---: | ---: |
@@ -88,8 +102,6 @@ Source report: [v0.1.4_enterprise_report.md](benchmarks/results/v0.1.4_enterpris
 | `abstention_trap` | 10 | 10 | 100.0% |
 | **Overall** | **50** | **50** | **100.0%** |
 
-- **RBAC leakage:** **`0 / 10` (0.0%)** · **Superseded `v1` leakage:** **`0 / 10` (0.0%)**
-- **Answerable retrieval quality (30 cases):** `Hit@1 = 1.0000`, `Hit@5 = 1.0000`, `MRR@5 = 1.0000`
 - **Abstention confusion matrix (50 cases, `abstain=True` positive):** `TP=20, FP=0, TN=30, FN=0` (**Precision / Recall / F1 = `1.0000`**)
 
 ### 3. Offline `VeriDiff v0.1.12` Faithfulness CI Gate (`en_accurate`)
@@ -99,51 +111,106 @@ Source report: [v0.1.4_enterprise_report.md](benchmarks/results/v0.1.4_enterpris
 | Positive (grounded extractive answers) | 30 | **1.0000** | **0.0000** | `PASS` |
 | Negative (synthetic contradicted hallucinations) | 5 | **0.0000** | **1.0000** | `REJECTED` (5/5 caught) |
 
-## API Endpoints
+</details>
 
-| Method | Path | Auth | Purpose |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/` | Public | Zero-Node Split-Pane Web UI (per-request CSP nonce + Trusted Types) |
-| `GET` | `/health` | Public | Live PostgreSQL connectivity, `pgvector` version & `FORCE RLS` probe |
-| `POST` | `/v1/demo/tokens` | Public (opt-in) | Short-lived read-only demo JWTs (`404` when `SCOPERAG_DEMO_MODE=false`) |
-| `GET` | `/v1/documents` | Bearer JWT | RLS-filtered catalog (`?include_superseded=true` supported) |
-| `POST` | `/v1/documents` | Write JWT | JSON ingest with atomic `SHA-256` `v1 → v2` superseding |
-| `POST` | `/v1/documents/upload` | Write JWT | Streaming `.md`/`.txt`/`.pdf` upload (`413` byte cap) |
-| `POST` | `/v1/query` | Bearer JWT | Hybrid RAG query (`JSON` or SSE `sources → token → done`) |
+---
 
-## Quickstart (Docker Compose)
+## How to Use ScopeRAG
+
+### Option 1: Run Locally with Docker (3 Commands)
+
+Requires Docker Desktop. Starts PostgreSQL 16 (`pgvector`), runs migrations, loads the 18-document NovaCloud demo corpus, and opens the Web UI.
 
 ```bash
 cp .env.example .env
-# Optional: enable interactive demo UI & seed the 18-doc NovaCloud corpus
 SCOPERAG_DEMO_MODE=true docker compose up --build -d
 docker compose --profile demo run --rm seed
-open http://localhost:8000
 ```
 
-## Zero-Cost Cloud Deploy (Neon Free + Render Free)
+Open **`http://localhost:8000`** in your browser. Interactive API docs are available at **`http://localhost:8000/docs`**.
 
-1. **Neon PostgreSQL (Free Tier, `pgvector 0.8+`, no card required):**
-   - Create a Neon project and open the **SQL Editor**.
-   - Run [docker/neon-setup.sql](docker/neon-setup.sql) after replacing `CHANGE_ME_STRONG_PASSWORD` with a unique random password.
-   - Confirm the final query prints `rolbypassrls = false` for `scoperag_app`.
-2. **Run migrations and seed once from your machine (never commit secrets):**
+*(To use an LLM like Gemini locally, add `SCOPERAG_LLM_PROVIDER=gemini` and `SCOPERAG_LLM_API_KEY=...` to `.env`. Without an API key, ScopeRAG automatically runs in zero-cost `extractive` mode.)*
+
+### Option 2: Call the REST API (`curl` Examples)
+
+**1. Grab a short-lived read-only demo token** (when `SCOPERAG_DEMO_MODE=true`):
+
+```bash
+curl -s -X POST http://localhost:8000/v1/demo/tokens | python3 -m json.tool
+```
+
+**2. List documents visible to your role:**
+
+```bash
+export TOKEN="<paste-token-here>"
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "http://localhost:8000/v1/documents?include_superseded=true" | python3 -m json.tool
+```
+
+**3. Ask a question and get a cited answer:**
+
+```bash
+curl -s -X POST http://localhost:8000/v1/query \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "What is the standard customer refund window?", "mode": "hybrid_rerank", "top_k": 5, "stream": false}' \
+  | python3 -m json.tool
+```
+
+*(Set `"stream": true` for Server-Sent Events: `sources → token → done`.)*
+
+**4. Add or update a document (requires a write-enabled JWT):**
+
+```bash
+curl -s -X POST http://localhost:8000/v1/documents \
+  -H "Authorization: Bearer $WRITE_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "logical_doc_key": "policy/refund",
+    "title": "Refund Policy",
+    "access_level": "public",
+    "content": "# Refund Policy\nStandard refunds are valid for 14 days."
+  }'
+```
+
+Re-sending the same `logical_doc_key` with new text automatically creates `v2` and hides `v1` from search. Sending identical text is a safe no-op.
+
+<details>
+<summary><strong>API Endpoints Reference</strong></summary>
+
+| Method | Path | Auth | Purpose |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/` | Public | Interactive split-pane Web UI |
+| `GET` | `/health` | Public | Database connectivity, `pgvector` version & RLS enforcement check |
+| `POST` | `/v1/demo/tokens` | Public (opt-in) | Read-only demo JWTs (`404` when `SCOPERAG_DEMO_MODE=false`) |
+| `GET` | `/v1/documents` | Bearer JWT | Role-filtered document catalog (`?include_superseded=true` supported) |
+| `POST` | `/v1/documents` | Write JWT | Ingest or atomically update a Markdown/text document |
+| `POST` | `/v1/documents/upload` | Write JWT | Upload a `.md`, `.txt`, or `.pdf` file (5 MB default cap) |
+| `POST` | `/v1/query` | Bearer JWT | Hybrid RAG query (`JSON` or SSE streaming) |
+
+</details>
+
+<details>
+<summary><strong>Deploy Free to Neon + Render (No Credit Card Required)</strong></summary>
+
+1. **Create a Neon PostgreSQL 16 project** and run [docker/neon-setup.sql](docker/neon-setup.sql) in the SQL Editor (replace `CHANGE_ME_STRONG_PASSWORD` with a random alphanumeric password). Confirm the final query shows both `rolsuper = false` and `rolbypassrls = false`.
+2. **Create tables and load the demo corpus once from your machine** (never commit credentials):
    ```bash
    export SCOPERAG_ADMIN_DATABASE_URL="postgresql://neondb_owner:<OWNER_PW>@<NEON_HOST>/neondb?sslmode=require"
    export SCOPERAG_DATABASE_URL="postgresql://scoperag_app:<APP_PW>@<NEON_HOST>/neondb?sslmode=require"
    .venv/bin/alembic upgrade head
-   .venv/bin/scoperag-seed
+   .venv/bin/python -m scoperag.demo.seed
    ```
-   *(ScopeRAG automatically normalizes Neon `sslmode=require`, `channel_binding=require`, and `-pooler.` statement cache settings for `asyncpg`.)*
-3. **Render Free Web Service (Docker, 512 MB RAM, no card required):**
-   - Connect the repository via [render.yaml](render.yaml) (Blueprint deploy).
-   - Fill in the 3 secret env vars directly in the Render dashboard:
-     - `SCOPERAG_DATABASE_URL` (the restricted `scoperag_app` Neon connection string — **never** the owner/admin URL)
-     - `SCOPERAG_JWT_SECRET` (random 32+ byte string, e.g. `openssl rand -hex 32`)
-     - `SCOPERAG_LLM_API_KEY` (optional free Gemini AI Studio key; or set `SCOPERAG_LLM_PROVIDER=extractive`)
-   - Verify `https://<your-service>.onrender.com/health` returns `"status": "ok"` and `"rls_enforced": true`.
+3. **Deploy on Render using [render.yaml](render.yaml)** (**New → Blueprint** → select your repo), then fill in the 3 secret variables in the Render dashboard:
+   - `SCOPERAG_DATABASE_URL` (the restricted `scoperag_app` URL — never `neondb_owner`)
+   - `SCOPERAG_JWT_SECRET` (e.g. `openssl rand -hex 32`)
+   - `SCOPERAG_LLM_API_KEY` (optional free Gemini AI Studio key; or change `SCOPERAG_LLM_PROVIDER` to `extractive`)
+4. Confirm `https://<your-service>.onrender.com/health` returns `"status": "ok"` and `"rls_enforced": true`.
 
-## Local Development & Quality Gates
+</details>
+
+<details>
+<summary><strong>Local Development &amp; Quality Gates</strong></summary>
 
 ```bash
 python3.11 -m venv .venv && source .venv/bin/activate
@@ -153,6 +220,30 @@ ruff format --check src tests benchmarks
 mypy --strict src tests benchmarks
 HF_HUB_OFFLINE=1 pytest -v --cov=scoperag --cov-fail-under=85
 ```
+
+</details>
+
+---
+
+## How It Works (Architecture)
+
+```mermaid
+flowchart LR
+    UI["Split-Pane Web UI"] --> API["FastAPI API (Auth, Rate Limit, Quota)"]
+    API --> EMB["Local ONNX Embedder (384-d)"]
+    API -->|"Scoped RLS session"| PG["PostgreSQL 16 + pgvector"]
+    subgraph PG
+        DOCS["documents (v1 -> v2)"]
+        CHUNKS["chunks (Vector + Text Search)"]
+        LOGS["query_logs"]
+    end
+    PG --> RRF["Hybrid Rank Fusion"]
+    RRF --> RR["Local ONNX Reranker"]
+    RR --> GATE["Confidence Gate"]
+    GATE --> GEN["Gemini / OpenAI-Compat / Extractive"]
+```
+
+For deep engineering details (RLS policy SQL, partial HNSW indexes, iterative scans, CSP/Trusted Types headers, and evaluation contracts), see [ARCHITECTURE.md](ARCHITECTURE.md) and [ROADMAP.md](ROADMAP.md).
 
 ## License
 
