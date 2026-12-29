@@ -45,7 +45,7 @@ Most starter RAG demos skip the problems that actually break real company deploy
 - **Role-based security inside the database:** Access rules (`public` ⊂ `engineering` ⊂ `admin`) are enforced directly by PostgreSQL Row-Level Security — even if application code has a bug, the database refuses to return unauthorized rows.
 - **No outdated answers:** Uploading an updated document automatically detects changes (`SHA-256`), creates a new version (`v2`), and excludes the old version (`v1`) from active search.
 - **Answers you can trust (and safe refusals):** Every claim carries inline `[1][2]` citations pointing to exact source chunks. When evidence is weak or hidden by permissions, ScopeRAG says *"I cannot answer"* instead of guessing.
-- **Small, simple footprint:** Runs as just **2 services** (FastAPI + PostgreSQL with `pgvector`). No PyTorch, no GPU, and no separate vector database — under **300 MB RAM** at runtime.
+- **Small, simple footprint:** Runs as just **2 services** (FastAPI + PostgreSQL with `pgvector`). No PyTorch, no GPU, and no separate vector database — ~288 MB peak RSS in eval (runs comfortably on free 512 MB cloud tiers).
 
 ---
 
@@ -57,7 +57,7 @@ Most starter RAG demos skip the problems that actually break real company deploy
 | Outdated `v1` policy leaks | **`0 / 10` (0.0%)** | Only the latest active document version is retrieved |
 | Enterprise safety & QA suite | **`50 / 50` (100%)** | `Hit@1 = 1.0000`, `MRR@5 = 1.0000`, abstention `F1 = 1.0000` |
 | Hallucination detection (`VeriDiff`) | **`5 / 5` caught** | Flags contradicted answers (`1.0000` contradiction rate); grounded answers pass at `1.0000` |
-| Runtime memory (API + local ONNX models) | **`287.8 MB` RSS** | Fits comfortably on free 512 MB cloud containers (model files: `196.5 MB`) |
+| Eval process peak RSS (same ONNX models) | **`287.8 MB` RSS** | Both local ONNX models loaded (combined model footprint: `196.5 MB`; runs on free 512 MB Render tier) |
 
 <details>
 <summary><strong>View full BEIR (NFCorpus &amp; SciFact), Enterprise &amp; VeriDiff benchmark tables</strong></summary>
@@ -91,7 +91,7 @@ Evaluated with ScopeRAG's real quantized ONNX `Xenova/bge-small-en-v1.5` embedde
 
 ### 2. Enterprise 18-Doc (21 Versions) / 50-Case Safety & Quality Suite
 
-Source report: [v0.1.4_enterprise_report.md](benchmarks/results/v0.1.4_enterprise_report.md) (`tau_abstain = 0.250`, runtime peak RSS **`287.8 MB`**).
+Source report: [v0.1.4_enterprise_report.md](benchmarks/results/v0.1.4_enterprise_report.md) (`tau_abstain = 0.250`, eval process peak RSS **`287.8 MB`**).
 
 | Category | Passed | Total | Rate |
 | :--- | ---: | ---: | ---: |
