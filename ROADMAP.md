@@ -4,8 +4,8 @@ ScopeRAG ships sequentially with atomic, verified patch releases. **All core pro
 
 ## Active Status
 
-- **Current version:** `v0.1.5`
-- **Next version:** `v0.1.6` (Hardening, Live Deploy & Public Release)
+- **Current version:** `v0.1.6` (hardening & deploy blueprints ready — awaiting live Neon/Render deploy & public approval)
+- **Next version:** Public launch after user verification
 - **Target completion:** `v0.1.6` (Complete, deployed, benchmarked production release)
 
 ## Sequential Release Tracker
@@ -18,7 +18,7 @@ ScopeRAG ships sequentially with atomic, verified patch releases. **All core pro
 | **`v0.1.3`** | JWT Auth, Grounded SSE Streaming & Guardrails | HS256 JWT middleware (`Principal → SET LOCAL`), opt-in read-only demo tokens, `/v1/documents`, `/v1/documents/upload`, `/v1/query` JSON + SSE (`sources → token → done`), `[1][2]` citation check, prompt-injection boundary, abstention gate, pluggable `httpx` LLM (`gemini` / `openai_compat` / `extractive`), IP rate limit & daily quota | Done | 60 passed, 5 PG integration live in CI, 93.94% cov, `ruff` + `mypy --strict` green; `v0.1.3` review hardened (`PASS`) |
 | **`v0.1.4`** | BEIR Benchmark & `VeriDiff` CI Gate | External `BEIR SciFact + NFCorpus` 4-way ablation (top-1 `NFCorpus dev` calibration, optional `FiQA`), separate 18-doc (21 versions) / 50-case Enterprise suite (strict RBAC, versions, exact codes, abstention confusion matrix), offline `VeriDiff` positive + 5-case hallucination negative-control CI gate | Done | 67 passed, 6 PG integration live in CI, 93.35% cov, `ruff` + `mypy --strict` green; `NFCorpus` nDCG@10 `0.3650` (`hybrid_rerank`), `SciFact` `0.7089` (`hybrid_rrf`), `peak_rss=1297.5 MB`; Enterprise `50/50` (`Hit@1/Hit@5/MRR@5=1.0000`, abstention `F1=1.0000`, `0%` RBAC / `0%` v1 leak); `VeriDiff v0.1.12` `en_accurate` pos `faith=1.0000` (`PASS`) & neg 5/5 `contra=1.0000` (`REJECTED`) |
 | **`v0.1.5`** | Zero-Node Split-Pane Web UI & Demo Corpus | Embedded HTML/CSS/JS UI with per-request nonce CSP & Trusted Types, zero DOM HTML sinks, 2-state dark/light theme toggle, role switcher (`public`/`engineering`/`admin`), streaming answer + clickable `[1][2]` sources, Retrieval Inspector (Vector/FTS/RRF/Rerank & latency), RLS `GET /v1/documents`, idempotent `scoperag-seed` CLI (18 docs / 21 versions) | Done | 72 passed, 7 PG integration live in CI, 92.98% cov (`ui/routes.py` 100%, `schemas.py` 100%), `ruff` + `mypy --strict` green; browser verified desktop & 390px mobile (0 console/CSP/Trusted Types errors) |
-| **`v0.1.6`** | Hardening, Live Deploy & Public Release | Security/RAM/concurrency audit, live cloud deploy (Neon `pgvector 0.8` SQL `NOBYPASSRLS` role + Render/Fly.io), UI screenshots, benchmark tables, `README.md` polish & `v0.1.6` tag | Planned | — |
+| **`v0.1.6`** | Hardening, Live Deploy & Public Release | Neon `asyncpg` TLS/pooler normalizer, `docker/neon-setup.sql`, Render Free Blueprint (`render.yaml`), dynamic `$PORT` + ONNX prefetch `Dockerfile`, `SCOPERAG_REQUIRE_PRODUCTION_SECRET` guard, `app.js` abort/`401`-refresh/CRLF fixes, flagship `README.md`, live Neon+Render deploy, UI screenshots & `v0.1.6` tag | In Progress | Code & deploy prep complete; awaiting live Neon/Render deploy and user approval before making repo public |
 
 ## Per-Version Exit Gate
 

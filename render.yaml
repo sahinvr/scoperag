@@ -1,0 +1,39 @@
+services:
+  - type: web
+    name: scoperag-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: SCOPERAG_DEMO_MODE
+        value: "true"
+      - key: SCOPERAG_DEMO_READ_ONLY
+        value: "true"
+      - key: SCOPERAG_DEMO_TENANT_ID
+        value: "demo"
+      - key: SCOPERAG_TRUST_PROXY_HEADERS
+        value: "true"
+      - key: SCOPERAG_REQUIRE_PRODUCTION_SECRET
+        value: "true"
+      - key: SCOPERAG_LLM_PROVIDER
+        value: "gemini"
+      - key: SCOPERAG_LLM_MODEL
+        value: "gemini-2.5-flash"
+      - key: SCOPERAG_DAILY_LLM_QUOTA
+        value: "200"
+      - key: SCOPERAG_RATE_LIMIT_PER_MINUTE
+        value: "15"
+      - key: SCOPERAG_POOL_SIZE
+        value: "2"
+      - key: SCOPERAG_MAX_OVERFLOW
+        value: "3"
+      - key: SCOPERAG_HNSW_ITERATIVE_SCAN
+        value: "relaxed_order"
+      - key: SCOPERAG_DATABASE_URL
+        sync: false
+      - key: SCOPERAG_JWT_SECRET
+        sync: false
+      - key: SCOPERAG_LLM_API_KEY
+        sync: false

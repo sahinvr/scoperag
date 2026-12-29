@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import logging
+import ssl
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -25,13 +28,57 @@ _SET_TENANT_SQL = text("SELECT set_config('app.current_tenant', :tenant, true)")
 _SET_ROLES_SQL = text("SELECT set_config('app.current_roles', :roles, true)")
 
 
+def prepare_asyncpg_url(raw_url: str) -> tuple[str, dict[str, Any]]:
+    """Normalize PostgreSQL URLs (including Neon TLS/pooler URLs) for asyncpg.
+
+    - Converts ``postgres://`` and ``postgresql://`` schemes to ``postgresql+asyncpg://``.
+    - Strips ``sslmode`` and ``channel_binding`` query params (rejected by asyncpg kwargs)
+      and maps ``sslmode`` to ``connect_args['ssl']``.
+    - Disables asyncpg prepared-statement caching when connecting via Neon ``-pooler.`` hosts.
+    """
+    parts = urlsplit(raw_url)
+    scheme = parts.scheme
+    if scheme in {"postgres", "postgresql"}:
+        scheme = "postgresql+asyncpg"
+
+    sslmode: str | None = None
+    kept_params: list[tuple[str, str]] = []
+    for key, val in parse_qsl(parts.query, keep_blank_values=True):
+        lower_key = key.lower()
+        if lower_key == "sslmode":
+            sslmode = val.lower()
+        elif lower_key == "channel_binding":
+            continue
+        else:
+            kept_params.append((key, val))
+
+    connect_args: dict[str, Any] = {}
+    if sslmode in {"verify-full", "verify-ca"}:
+        connect_args["ssl"] = ssl.create_default_context()
+    elif sslmode in {"require", "prefer"}:
+        connect_args["ssl"] = "require"
+    elif sslmode == "disable":
+        connect_args["ssl"] = False
+
+    hostname = (parts.hostname or "").lower()
+    if "-pooler." in hostname:
+        connect_args["statement_cache_size"] = 0
+
+    normalized = urlunsplit(
+        (scheme, parts.netloc, parts.path, urlencode(kept_params), parts.fragment)
+    )
+    return (normalized, connect_args)
+
+
 def create_async_engine_from_settings(settings: Settings) -> AsyncEngine:
     """Create the asyncpg-backed SQLAlchemy engine with conservative pool sizing."""
+    url, connect_args = prepare_asyncpg_url(settings.database_url)
     return create_async_engine(
-        settings.database_url,
+        url,
         pool_size=settings.pool_size,
         max_overflow=settings.max_overflow,
         pool_pre_ping=True,
+        connect_args=connect_args,
     )
 
 

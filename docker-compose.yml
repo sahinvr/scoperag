@@ -55,5 +55,19 @@ services:
       timeout: 5s
       retries: 5
 
+  seed:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      SCOPERAG_DATABASE_URL: postgresql+asyncpg://scoperag_app:scoperag_app_dev@db:5432/scoperag
+      SCOPERAG_DEMO_TENANT_ID: ${SCOPERAG_DEMO_TENANT_ID:-demo}
+    command: ["scoperag-seed"]
+    restart: "no"
+
 volumes:
   pgdata:

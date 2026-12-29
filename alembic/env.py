@@ -8,10 +8,11 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import async_engine_from_config
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from scoperag.config import Settings
 from scoperag.db.models import Base
+from scoperag.db.session import prepare_asyncpg_url
 
 config = context.config
 
@@ -51,13 +52,11 @@ def do_run_migrations(connection: Connection) -> None:
 
 async def run_async_migrations() -> None:
     """Run migrations in 'online' mode using an asyncpg engine."""
-    section = dict(config.get_section(config.config_ini_section, {}))
-    section["sqlalchemy.url"] = _get_migration_url()
-
-    connectable = async_engine_from_config(
-        section,
-        prefix="sqlalchemy.",
+    url, connect_args = prepare_asyncpg_url(_get_migration_url())
+    connectable = create_async_engine(
+        url,
         poolclass=pool.NullPool,
+        connect_args=connect_args,
     )
 
     async with connectable.connect() as connection:

@@ -235,7 +235,7 @@ async function fetchDemoTokens() {
   }
 }
 
-async function fetchCorpus() {
+async function fetchCorpus(allowRetry = true) {
   const token = getActiveToken();
   if (!token) {
     els.corpusCount.textContent = "—";
@@ -245,6 +245,10 @@ async function fetchCorpus() {
     const res = await fetch("/v1/documents?include_superseded=true", {
       headers: { Authorization: `Bearer ${token}` },
     });
+    if (res.status === 401 && allowRetry && state.demoMode && !state.manualToken) {
+      await fetchDemoTokens();
+      return fetchCorpus(false);
+    }
     if (!res.ok) {
       throw new Error(`Failed to load authorized corpus (HTTP ${res.status}).`);
     }
@@ -469,7 +473,7 @@ function setStreamingUI(active) {
   els.streamBadge.hidden = !active;
 }
 
-async function runQueryStream() {
+async function runQueryStream(allowRetry = true) {
   const queryText = els.queryInput.value.trim();
   if (!queryText) {
     return;
@@ -515,6 +519,12 @@ async function runQueryStream() {
       signal: controller.signal,
     });
 
+    if (res.status === 401 && allowRetry && state.demoMode && !state.manualToken) {
+      setStreamingUI(false);
+      await fetchDemoTokens();
+      return runQueryStream(false);
+    }
+
     if (!res.ok) {
       let detail = `Request failed with HTTP ${res.status}.`;
       try {
@@ -547,7 +557,7 @@ async function runQueryStream() {
       if (done) {
         break;
       }
-      buffer += decoder.decode(value, { stream: true });
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
       const blocks = buffer.split("\n\n");
       buffer = blocks.pop() || "";
 
@@ -640,11 +650,15 @@ function wireEvents() {
       if (!nextRole || nextRole === state.role) {
         return;
       }
+      const wasStreaming = Boolean(state.streaming || state.abortController);
+      if (state.abortController) {
+        state.abortController.abort();
+      }
       state.role = nextRole;
       updateRoleUI();
       announce(`Switched role to ${nextRole}.`);
       await fetchCorpus();
-      if (state.hasResult && !state.streaming && els.queryInput.value.trim()) {
+      if ((state.hasResult || wasStreaming) && els.queryInput.value.trim()) {
         await runQueryStream();
       }
     });

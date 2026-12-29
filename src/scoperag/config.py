@@ -7,6 +7,8 @@ from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+DEFAULT_DEV_JWT_SECRET = "dev-only-change-me-in-production-min-32-bytes"
+
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables (SCOPERAG_*)."""
@@ -18,12 +20,13 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_version: str = "0.1.5"
+    app_version: str = "0.1.6"
     database_url: str = "postgresql+asyncpg://scoperag_app:scoperag_app_dev@localhost:5432/scoperag"
     admin_database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/scoperag"
 
-    jwt_secret: str = "dev-only-change-me-in-production-min-32-bytes"
+    jwt_secret: str = DEFAULT_DEV_JWT_SECRET
     jwt_algorithm: str = "HS256"
+    require_production_secret: bool = False
 
     demo_mode: bool = False
     demo_read_only: bool = True

@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from scoperag.api.limits import DailyQuotaTracker, SlidingWindowRateLimiter
 from scoperag.api.routes import router as v1_router
-from scoperag.config import Settings
+from scoperag.config import DEFAULT_DEV_JWT_SECRET, Settings
 from scoperag.constants import RLS_PROTECTED_TABLES
 from scoperag.db.session import create_async_engine_from_settings, create_session_factory
 from scoperag.generation.providers import LLMProvider
@@ -91,6 +91,23 @@ async def probe_database_health(
     )
 
 
+def validate_runtime_security(settings: Settings) -> None:
+    """Enforce strong non-default JWT secrets in production deployments."""
+    is_default = settings.jwt_secret == DEFAULT_DEV_JWT_SECRET
+    is_too_short = len(settings.jwt_secret.encode("utf-8")) < 32
+    if is_default or is_too_short:
+        msg = (
+            "SCOPERAG_JWT_SECRET must be a non-default secret of at least 32 bytes "
+            "when SCOPERAG_REQUIRE_PRODUCTION_SECRET=true."
+        )
+        if settings.require_production_secret:
+            raise RuntimeError(msg)
+        logger.warning(
+            "Using a weak or default SCOPERAG_JWT_SECRET; set a strong 32+ byte secret "
+            "and SCOPERAG_REQUIRE_PRODUCTION_SECRET=true in production."
+        )
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -101,6 +118,7 @@ def create_app(
 ) -> FastAPI:
     """Create the ScopeRAG FastAPI app instance with managed async engine lifecycle."""
     resolved_settings = settings or Settings()
+    validate_runtime_security(resolved_settings)
     owns_engine = engine is None
     db_engine = engine or create_async_engine_from_settings(resolved_settings)
     session_factory = create_session_factory(db_engine)
