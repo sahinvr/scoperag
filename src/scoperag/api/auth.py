@@ -100,13 +100,17 @@ def decode_access_token(
 
 
 def extract_client_ip(request: Request, *, trust_proxy_headers: bool = False) -> str:
-    """Extract client IP, honoring ``X-Forwarded-For`` only when explicitly trusted."""
+    """Extract client IP, honoring ``X-Forwarded-For`` only when explicitly trusted.
+
+    Uses the rightmost entry appended by the trusted edge proxy so callers cannot
+    spoof the leftmost value to bypass per-IP rate limiting.
+    """
     if trust_proxy_headers:
         forwarded = request.headers.get("x-forwarded-for", "").strip()
         if forwarded:
-            first = forwarded.split(",", 1)[0].strip()
-            if first:
-                return first
+            parts = [part.strip() for part in forwarded.split(",") if part.strip()]
+            if parts:
+                return parts[-1]
     if request.client is not None and request.client.host:
         return request.client.host
     return "unknown"

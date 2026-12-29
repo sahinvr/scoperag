@@ -129,7 +129,8 @@ async def test_gemini_and_openai_compat_providers_via_mock_transport() -> None:
         if "streamGenerateContent" in str(request.url):
             body = (
                 'data: {"candidates":[{"content":{"parts":[{"text":"Refunds "}]}}]}\n\n'
-                'data: {"candidates":[{"content":{"parts":[{"text":"take 14 days [1]."}]}}]}\n\n'
+                'data: {"candidates":[{"content":{"parts":[{"text":"take 14 days [1]."}]}}],'
+                '"usageMetadata":{"promptTokenCount":50,"candidatesTokenCount":6}}\n\n'
             )
             return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
         return httpx.Response(
@@ -258,3 +259,55 @@ async def test_run_query_and_stream_query_fallback_and_sse_order(
         return prov_mod.build_extractive_answer("refund window", items)
 
     assert "[1]" in _check_ext([cand])
+
+    # 4. Streaming token usage propagates from Gemini SSE chunk -> QueryLog & done event.
+    logged_usage: list[dict[str, int]] = []
+
+    class _RecordingSess:
+        def add(self, obj: Any) -> None:
+            if hasattr(obj, "token_usage_json"):
+                logged_usage.append(dict(obj.token_usage_json))
+
+        async def execute(self, *_args: Any, **_kwargs: Any) -> Any:
+            return None
+
+        @asynccontextmanager
+        async def begin(self) -> AsyncIterator[None]:
+            yield
+
+        @asynccontextmanager
+        async def begin_nested(self) -> AsyncIterator[None]:
+            yield
+
+    @asynccontextmanager
+    async def _rec_factory() -> AsyncIterator[_RecordingSess]:
+        yield _RecordingSess()
+
+    def _gem_stream_handler(_request: httpx.Request) -> httpx.Response:
+        body = (
+            'data: {"candidates":[{"content":{"parts":[{"text":"14 days [1]."}]}}],'
+            '"usageMetadata":{"promptTokenCount":50,"candidatesTokenCount":6}}\n\n'
+        )
+        return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+    gem_stream = prov_mod.GeminiRestProvider(
+        api_key="gem-key",
+        transport=httpx.MockTransport(_gem_stream_handler),
+    )
+    rec_factory: Any = _rec_factory
+    done_payload: dict[str, Any] = {}
+    async for raw_event in gen_svc.stream_query(
+        rec_factory,
+        principal,
+        req,
+        embedder=HashTestEmbedder(),
+        reranker=LexicalTestReranker(),
+        llm_provider=gem_stream,
+        quota_tracker=DailyQuotaTracker(5),
+    ):
+        lines = raw_event.splitlines()
+        if lines[0] == "event: done":
+            done_payload = json.loads(lines[1].removeprefix("data: "))
+
+    assert done_payload["token_usage"] == {"input_tokens": 50, "output_tokens": 6}
+    assert logged_usage == [{"input_tokens": 50, "output_tokens": 6}]

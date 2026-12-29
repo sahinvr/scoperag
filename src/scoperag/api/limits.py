@@ -18,14 +18,18 @@ class SlidingWindowRateLimiter:
         limit_per_window: int,
         *,
         window_seconds: float = 60.0,
+        max_buckets: int = 4096,
         clock: Callable[[], float] | None = None,
     ) -> None:
         if limit_per_window < 1:
             raise ValueError(f"limit_per_window must be >= 1, got {limit_per_window}.")
         if window_seconds <= 0.0:
             raise ValueError(f"window_seconds must be > 0, got {window_seconds}.")
+        if max_buckets < 1:
+            raise ValueError(f"max_buckets must be >= 1, got {max_buckets}.")
         self._limit = limit_per_window
         self._window = window_seconds
+        self._max_buckets = max_buckets
         self._clock = clock or time.monotonic
         self._lock = threading.Lock()
         self._buckets: dict[str, deque[float]] = {}
@@ -37,6 +41,15 @@ class SlidingWindowRateLimiter:
         with self._lock:
             bucket = self._buckets.get(key)
             if bucket is None:
+                if len(self._buckets) >= self._max_buckets:
+                    stale_keys = [
+                        k for k, dq in self._buckets.items() if not dq or dq[-1] <= cutoff
+                    ]
+                    for stale in stale_keys:
+                        del self._buckets[stale]
+                while len(self._buckets) >= self._max_buckets:
+                    oldest_key = next(iter(self._buckets))
+                    del self._buckets[oldest_key]
                 bucket = deque()
                 self._buckets[key] = bucket
 
@@ -50,7 +63,7 @@ class SlidingWindowRateLimiter:
             bucket.append(now)
 
             # Opportunistically prune empty stale buckets when dictionary grows.
-            if len(self._buckets) > 1024:
+            if len(self._buckets) > min(1024, self._max_buckets):
                 stale_keys = [k for k, dq in self._buckets.items() if not dq or dq[-1] <= cutoff]
                 for stale in stale_keys:
                     del self._buckets[stale]

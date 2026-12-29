@@ -93,12 +93,22 @@ def test_extract_client_ip_proxy_header_opt_in() -> None:
         "type": "http",
         "method": "GET",
         "path": "/",
-        "headers": [(b"x-forwarded-for", b"203.0.113.10, 10.0.0.1")],
+        "headers": [(b"x-forwarded-for", b"1.2.3.4, 203.0.113.10")],
         "client": ("127.0.0.1", 55555),
     }
     req = Request(scope)
     assert extract_client_ip(req, trust_proxy_headers=False) == "127.0.0.1"
+    # Rightmost entry appended by the trusted edge proxy prevents spoofing the leftmost value.
     assert extract_client_ip(req, trust_proxy_headers=True) == "203.0.113.10"
+
+    blank_scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/",
+        "headers": [(b"x-forwarded-for", b" ,  , ")],
+        "client": ("127.0.0.1", 55555),
+    }
+    assert extract_client_ip(Request(blank_scope), trust_proxy_headers=True) == "127.0.0.1"
 
 
 def test_sliding_window_rate_limiter_and_daily_quota() -> None:
@@ -116,6 +126,14 @@ def test_sliding_window_rate_limiter_and_daily_quota() -> None:
 
     with pytest.raises(ValueError, match="limit_per_window"):
         SlidingWindowRateLimiter(0)
+    with pytest.raises(ValueError, match="max_buckets"):
+        SlidingWindowRateLimiter(2, max_buckets=0)
+
+    # Hard cap protects memory under unique-IP floods inside a single window.
+    bounded = SlidingWindowRateLimiter(2, window_seconds=60.0, max_buckets=5, clock=lambda: now)
+    for i in range(50):
+        assert bounded.check(f"198.51.100.{i}") == (True, 0)
+    assert len(bounded._buckets) <= 5
 
     day = date(2026, 12, 28)
     quota = DailyQuotaTracker(2, date_provider=lambda: day)

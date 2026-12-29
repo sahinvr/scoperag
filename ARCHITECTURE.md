@@ -61,7 +61,7 @@ flowchart TB
   - `public` → `("public",)`
   - `engineering` → `("public", "engineering")`
   - `admin` → `("public", "engineering", "admin")`
-- **Managed Postgres (Neon) Pitfall:** Roles created via the Neon Console/API inherit `neon_superuser`, which can bypass RLS. In Neon deployments, `scoperag_app` **must** be created directly via SQL (`CREATE ROLE scoperag_app LOGIN PASSWORD '...' NOBYPASSRLS;`).
+- **Managed Postgres (Neon) Pitfall:** Roles created via the Neon Console/API inherit `neon_superuser`, which can bypass RLS. In Neon deployments, `scoperag_app` **must** be created directly via SQL (`CREATE ROLE scoperag_app LOGIN PASSWORD '...';` — omitting superuser-only flags so managed `neondb_owner` succeeds while PostgreSQL defaults both `rolsuper` and `rolbypassrls` to `false`; verify with `SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = 'scoperag_app';`). See `docker/neon-setup.sql`.
 
 ### 3. Vector Index & RLS Post-Filtering Protection
 - **Partial HNSW Index:** `ix_chunks_embedding_hnsw_active` indexes only `WHERE is_active = true` (`m=16`, `ef_construction=64`, `vector_cosine_ops`) so superseded document versions never pollute the active nearest-neighbor graph.
@@ -86,5 +86,5 @@ flowchart TB
 
 ### 7. Two-Suite Zero-Leakage Evaluation & `VeriDiff` CI Gate
 - `RESERVED_TEST_SEEDS = {42, 43, 44, 45}` guarded via `assert_not_reserved_seed()`.
-- **Suite 1 — External Retrieval Benchmark (`v0.1.4`):** `BEIR SciFact` (5,183 docs, 300 test queries) and `NFCorpus` (3,633 docs, separate `dev` calibration and 323 held-out test queries). Optional cached `FiQA` (57,638 docs) scale script. 4-way ablation: `PG FTS (tsvector)` vs `Vector` vs `Hybrid (RRF)` vs `Hybrid + Reranker` (`nDCG@10`, `Recall@5`, `MRR@10`, `p50/p95 ms`, peak RSS MB).
+- **Suite 1 — External Retrieval Benchmark (`v0.1.4`):** `BEIR SciFact` (5,183 docs, 300 test queries) and `NFCorpus` (3,633 docs, separate `dev` calibration and 323 held-out test queries). Optional cached `FiQA` (57,638 docs) scale script. 4-way ablation via `--backend inmemory`: `lexical_tfidf` vs `vector_bge` vs `hybrid_rrf` vs `hybrid_rerank_minilm` (`nDCG@10`, `Recall@5`, `Recall@10`, `MRR@10`, `p50/p95 ms`, peak RSS MB). Live PostgreSQL 16 `PG FTS (tsvector)` + `pgvector` HNSW + RLS retrieval is verified separately on every push in GitHub Actions CI (`tests/test_rls_integration.py`).
 - **Suite 2 — Enterprise Functional & Safety Suite (`v0.1.4`):** Separate 18-document corporate knowledge base (including 3 `v1 → v2` versioned policy pairs) + 50 test cases across 5 categories (Normal QA, Exact Code/Term, Superseded Version Trap, RBAC Leak Trap, Unanswerable Abstention) — asserting **0.0% RBAC leakage**, plus offline **`VeriDiff`** faithfulness/contradiction CI regression gating (kept out of the live serving process to preserve the `<450 MB` RAM budget).

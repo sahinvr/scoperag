@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import AsyncIterator, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -12,6 +13,10 @@ import httpx
 
 from scoperag.config import Settings
 from scoperag.schemas import RetrievalCandidate
+
+STREAM_USAGE_SINK: ContextVar[dict[str, int] | None] = ContextVar(
+    "scoperag_stream_usage", default=None
+)
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<!\b\d)(?<!\b\d\d)(?<=[.!?])\s+")
 _WORD_RE = re.compile(r"[a-z0-9][a-z0-9_-]*")
@@ -199,6 +204,11 @@ class GeminiRestProvider:
                 if not raw or raw == "[DONE]":
                     continue
                 chunk = json.loads(raw)
+                usage = self._extract_usage(chunk)
+                if usage:
+                    sink = STREAM_USAGE_SINK.get()
+                    if sink is not None:
+                        sink.update(usage)
                 text = self._extract_text(chunk)
                 if text:
                     yield text
@@ -285,6 +295,14 @@ class OpenAICompatProvider:
                 if not raw or raw == "[DONE]":
                     continue
                 chunk = json.loads(raw)
+                usage_raw = chunk.get("usage")
+                if isinstance(usage_raw, dict):
+                    sink = STREAM_USAGE_SINK.get()
+                    if sink is not None:
+                        if "prompt_tokens" in usage_raw:
+                            sink["input_tokens"] = int(usage_raw["prompt_tokens"])
+                        if "completion_tokens" in usage_raw:
+                            sink["output_tokens"] = int(usage_raw["completion_tokens"])
                 choices = chunk.get("choices") or []
                 if not choices:
                     continue

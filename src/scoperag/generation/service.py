@@ -22,6 +22,7 @@ from scoperag.generation.citations import (
     validate_citations,
 )
 from scoperag.generation.providers import (
+    STREAM_USAGE_SINK,
     ExtractiveGroundedProvider,
     LLMProvider,
     build_extractive_answer,
@@ -271,6 +272,7 @@ async def stream_query(
 
     llm_ms = 0.0
     parts: list[str] = []
+    token_usage: dict[str, int] = {}
     invalid_citations: list[int] = []
     provider_used = "abstention_gate"
 
@@ -285,6 +287,7 @@ async def stream_query(
             quota_tracker,
         )
         gen_start = time.perf_counter()
+        usage_token = STREAM_USAGE_SINK.set(token_usage)
         try:
             async for delta in active.stream(system_prompt, user_prompt):
                 if delta:
@@ -299,6 +302,8 @@ async def stream_query(
                 yield _format_sse("token", {"delta": fallback_text})
             else:
                 provider_used = f"{provider_used}:partial_error"
+        finally:
+            STREAM_USAGE_SINK.reset(usage_token)
         llm_ms = (time.perf_counter() - gen_start) * 1000.0
         full_answer = "".join(parts)
         citations, invalid_citations = validate_citations(full_answer, citations)
@@ -322,7 +327,7 @@ async def stream_query(
         abstained=abstained,
         top_rerank_prob=top_prob,
         latencies_ms=latencies,
-        token_usage={},
+        token_usage=token_usage,
         iterative_scan=iterative_scan,
     )
 
@@ -335,6 +340,7 @@ async def stream_query(
             "abstain_reason": abstain_reason,
             "invalid_citations": invalid_citations,
             "provider_used": provider_used,
+            "token_usage": token_usage,
             "latencies_ms": latencies.model_dump(mode="json"),
         },
     )
