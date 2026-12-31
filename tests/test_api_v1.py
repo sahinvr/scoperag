@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -232,4 +234,197 @@ async def test_upload_and_query_json_and_sse(monkeypatch: pytest.MonkeyPatch) ->
         assert "event: token" in body
         assert "event: done" in body
         assert body.index("event: sources") < body.index("event: token") < body.index("event: done")
+    await app.state.engine.dispose()
+
+
+async def test_audit_endpoint_auth_and_filtering(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _build_test_app()
+    user = Principal(sub="adm-1", tenant_id="acme", role=AccessLevel.ADMIN)
+    token = create_access_token(user, secret=_SECRET, read_only=True)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    now = datetime.now(UTC)
+    row_answered = SimpleNamespace(
+        trace_id="tr_1",
+        principal_sub="adm-1",
+        role=AccessLevel.ADMIN.value,
+        access_level=AccessLevel.ADMIN.value,
+        query_text="What is the L5 band?",
+        abstained=False,
+        top_rerank_prob=0.98,
+        latencies_json={
+            "embed_ms": 4.0,
+            "search_ms": 6.0,
+            "rerank_ms": 18.0,
+            "llm_ms": 120.0,
+            "total_ms": 148.0,
+        },
+        token_usage_json={"input_tokens": 110, "output_tokens": 14},
+        created_at=now,
+    )
+    row_abstained = SimpleNamespace(
+        trace_id="tr_2",
+        principal_sub="pub-1",
+        role=AccessLevel.PUBLIC.value,
+        access_level=AccessLevel.PUBLIC.value,
+        query_text="What is the L5 band?",
+        abstained=True,
+        top_rerank_prob=0.01,
+        latencies_json="malformed",
+        token_usage_json={"input_tokens": True, "output_tokens": 0},
+        created_at=now,
+    )
+
+    class _FakeScalarResult:
+        def __init__(self, rows: list[Any]) -> None:
+            self._rows = rows
+
+        def scalars(self) -> _FakeScalarResult:
+            return self
+
+        def all(self) -> list[Any]:
+            return self._rows
+
+    @asynccontextmanager
+    async def _fake_rls(_factory: Any, _principal: Principal, **_kw: Any) -> AsyncIterator[Any]:
+        class _Sess:
+            async def execute(self, stmt: Any, _params: Any = None) -> _FakeScalarResult:
+                sql_str = str(stmt)
+                if "abstained IS true" in sql_str:
+                    return _FakeScalarResult([row_abstained])
+                return _FakeScalarResult([row_answered, row_abstained])
+
+        yield _Sess()
+
+    monkeypatch.setattr(routes_mod, "rls_session", _fake_rls)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.get("/v1/audit")).status_code == 401
+
+        resp = await client.get("/v1/audit?limit=10", headers=headers)
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["total_returned"] == 2
+        assert body["abstained_count"] == 1
+        assert body["logs"][0]["trace_id"] == "tr_1"
+        assert body["logs"][0]["token_usage"] == {"input_tokens": 110, "output_tokens": 14}
+        assert body["logs"][1]["latencies_ms"]["total_ms"] == 0.0
+        assert body["logs"][1]["token_usage"] == {"output_tokens": 0}
+
+        filtered = await client.get("/v1/audit?abstained_only=true", headers=headers)
+        assert filtered.status_code == 200
+        fbody = filtered.json()
+        assert fbody["total_returned"] == 1
+        assert fbody["abstained_count"] == 1
+        assert fbody["logs"][0]["trace_id"] == "tr_2"
+
+    await app.state.engine.dispose()
+
+
+async def test_document_diff_endpoint_auth_v1_v2_and_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _build_test_app()
+    user = Principal(sub="pub-1", tenant_id="acme", role=AccessLevel.PUBLIC)
+    token = create_access_token(user, secret=_SECRET, read_only=True)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    v1_id = uuid4()
+    v2_id = uuid4()
+    doc_v1 = SimpleNamespace(
+        id=v1_id,
+        logical_doc_key="policy/refund",
+        title="Refund Policy",
+        version=1,
+        status=DocumentStatus.SUPERSEDED.value,
+        access_level=AccessLevel.PUBLIC.value,
+    )
+    doc_v2 = SimpleNamespace(
+        id=v2_id,
+        logical_doc_key="policy/refund",
+        title="Refund Policy",
+        version=2,
+        status=DocumentStatus.ACTIVE.value,
+        access_level=AccessLevel.PUBLIC.value,
+    )
+    chunk_v1 = SimpleNamespace(
+        document_id=v1_id,
+        chunk_index=0,
+        section_breadcrumb="Refund Policy > Window",
+        content="Standard refunds are valid for 30 days.\nContact billing@novacloud.example.",
+    )
+    chunk_v2 = SimpleNamespace(
+        document_id=v2_id,
+        chunk_index=0,
+        section_breadcrumb="Refund Policy > Window",
+        content=(
+            "Standard refunds are valid for 14 days.\n"
+            "Contact billing@novacloud.example.\n"
+            "Processing takes 5 business days."
+        ),
+    )
+
+    class _FakeScalarResult:
+        def __init__(self, rows: list[Any]) -> None:
+            self._rows = rows
+
+        def scalars(self) -> _FakeScalarResult:
+            return self
+
+        def all(self) -> list[Any]:
+            return self._rows
+
+    current_docs: list[Any] = [doc_v1, doc_v2]
+
+    @asynccontextmanager
+    async def _fake_rls(_factory: Any, _principal: Principal, **_kw: Any) -> AsyncIterator[Any]:
+        class _Sess:
+            async def execute(self, stmt: Any, _params: Any = None) -> _FakeScalarResult:
+                if "FROM chunks" in str(stmt):
+                    return _FakeScalarResult([chunk_v1, chunk_v2])
+                return _FakeScalarResult(current_docs)
+
+        yield _Sess()
+
+    monkeypatch.setattr(routes_mod, "rls_session", _fake_rls)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (
+            await client.get("/v1/documents/diff?logical_doc_key=policy/refund")
+        ).status_code == 401
+
+        resp = await client.get(
+            "/v1/documents/diff?logical_doc_key=policy/refund",
+            headers=headers,
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["from_version"] == 1
+        assert body["to_version"] == 2
+        assert body["added_lines"] == 2
+        assert body["removed_lines"] == 1
+        kinds = [line["kind"] for line in body["lines"]]
+        assert "context" in kinds
+        assert "added" in kinds
+        assert "removed" in kinds
+
+        same_ver = await client.get(
+            "/v1/documents/diff?logical_doc_key=policy/refund&from_version=2&to_version=2",
+            headers=headers,
+        )
+        assert same_ver.status_code == 422
+
+        missing_ver = await client.get(
+            "/v1/documents/diff?logical_doc_key=policy/refund&from_version=1&to_version=9",
+            headers=headers,
+        )
+        assert missing_ver.status_code == 404
+
+        current_docs = [doc_v2]
+        too_few = await client.get(
+            "/v1/documents/diff?logical_doc_key=policy/refund",
+            headers=headers,
+        )
+        assert too_few.status_code == 404
+
     await app.state.engine.dispose()

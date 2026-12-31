@@ -133,8 +133,14 @@ def create_app(
         try:
             yield
         finally:
-            if owns_engine:
-                await db_engine.dispose()
+            try:
+                provider = getattr(app.state, "llm_provider", None)
+                close_fn = getattr(provider, "aclose", None)
+                if callable(close_fn):
+                    await close_fn()
+            finally:
+                if owns_engine:
+                    await db_engine.dispose()
 
     app = FastAPI(
         title="ScopeRAG",

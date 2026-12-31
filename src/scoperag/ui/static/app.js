@@ -68,6 +68,7 @@ const els = {
   roleButtons: Array.from(document.querySelectorAll(".role-btn")),
   corpusBtn: document.getElementById("corpus-btn"),
   corpusCount: document.getElementById("corpus-count"),
+  auditBtn: document.getElementById("audit-btn"),
   authBtn: document.getElementById("auth-btn"),
   healthPill: document.getElementById("health-pill"),
   healthLabel: document.getElementById("health-label"),
@@ -107,6 +108,19 @@ const els = {
   corpusDialog: document.getElementById("corpus-dialog"),
   corpusDialogSubtitle: document.getElementById("corpus-dialog-subtitle"),
   corpusTbody: document.getElementById("corpus-tbody"),
+  diffPanel: document.getElementById("diff-panel"),
+  diffTitle: document.getElementById("diff-title"),
+  diffMeta: document.getElementById("diff-meta"),
+  diffCounts: document.getElementById("diff-counts"),
+  diffCloseBtn: document.getElementById("diff-close-btn"),
+  diffError: document.getElementById("diff-error"),
+  diffLines: document.getElementById("diff-lines"),
+  auditDialog: document.getElementById("audit-dialog"),
+  auditDialogSubtitle: document.getElementById("audit-dialog-subtitle"),
+  auditAbstainedOnly: document.getElementById("audit-abstained-only"),
+  auditRefreshBtn: document.getElementById("audit-refresh-btn"),
+  auditError: document.getElementById("audit-error"),
+  auditTbody: document.getElementById("audit-tbody"),
   authDialog: document.getElementById("auth-dialog"),
   authForm: document.getElementById("auth-form"),
   jwtInput: document.getElementById("jwt-input"),
@@ -567,6 +581,7 @@ async function fetchCorpus(allowRetry = true) {
       `Showing ${data.active_count ?? 0} active and ${data.total_count ?? 0} total versions ` +
       `visible to role "${data.role}" under PostgreSQL RLS.`;
     renderCorpusTable(state.corpus);
+    hideDiffPanel();
     updateRoleUI();
     return true;
   } catch (err) {
@@ -577,16 +592,209 @@ async function fetchCorpus(allowRetry = true) {
   }
 }
 
+function hideDiffPanel() {
+  if (!els.diffPanel) {
+    return;
+  }
+  els.diffPanel.hidden = true;
+  els.diffError.hidden = true;
+  els.diffError.textContent = "";
+  clearChildren(els.diffLines);
+}
+
+function renderDiffPanel(data) {
+  els.diffError.hidden = true;
+  els.diffError.textContent = "";
+  els.diffTitle.textContent = `${data.title} — v${data.from_version} → v${data.to_version}`;
+  els.diffMeta.textContent = `${data.logical_doc_key} (${data.access_level})`;
+  clearChildren(els.diffCounts);
+  els.diffCounts.appendChild(makeEl("span", "diff-count-add", `+${data.added_lines}`));
+  els.diffCounts.appendChild(makeEl("span", "diff-count-rem", `-${data.removed_lines}`));
+
+  clearChildren(els.diffLines);
+  const lines = Array.isArray(data.lines) ? data.lines : [];
+  if (!lines.length) {
+    const li = makeEl("li", "diff-line");
+    li.dataset.kind = "context";
+    li.appendChild(makeEl("span", "diff-ln", ""));
+    li.appendChild(makeEl("span", "diff-ln", ""));
+    li.appendChild(makeEl("span", "diff-sign", " "));
+    li.appendChild(makeEl("span", "diff-text", "No content differences found."));
+    els.diffLines.appendChild(li);
+  } else {
+    for (const line of lines) {
+      const li = makeEl("li", "diff-line");
+      li.dataset.kind = line.kind || "context";
+      const marker = line.kind === "added" ? "+" : line.kind === "removed" ? "-" : " ";
+      li.appendChild(makeEl("span", "diff-ln", line.from_line ?? ""));
+      li.appendChild(makeEl("span", "diff-ln", line.to_line ?? ""));
+      li.appendChild(makeEl("span", "diff-sign", marker));
+      li.appendChild(makeEl("span", "diff-text", line.text ?? ""));
+      els.diffLines.appendChild(li);
+    }
+  }
+  els.diffPanel.hidden = false;
+}
+
+async function fetchDocumentDiff(logicalDocKey, allowRetry = true) {
+  const token = getActiveToken();
+  if (!token) {
+    return;
+  }
+  els.diffPanel.hidden = false;
+  els.diffError.hidden = true;
+  els.diffError.textContent = "";
+  els.diffTitle.textContent = `Loading diff for ${logicalDocKey}…`;
+  els.diffMeta.textContent = "";
+  clearChildren(els.diffCounts);
+  clearChildren(els.diffLines);
+  try {
+    const url = `/v1/documents/diff?logical_doc_key=${encodeURIComponent(logicalDocKey)}`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.status === 401 && allowRetry && state.demoMode && !state.manualToken) {
+      await fetchDemoTokens();
+      return fetchDocumentDiff(logicalDocKey, false);
+    }
+    if (!res.ok) {
+      let detail = `Failed to load version diff (HTTP ${res.status}).`;
+      try {
+        const body = await res.json();
+        if (body.detail) {
+          detail = String(body.detail);
+        }
+      } catch {
+        // Keep generic message.
+      }
+      throw new Error(detail);
+    }
+    const data = await res.json();
+    renderDiffPanel(data);
+  } catch (err) {
+    els.diffError.textContent = err instanceof Error ? err.message : "Could not load diff.";
+    els.diffError.hidden = false;
+  }
+}
+
+function formatAuditTime(isoValue) {
+  if (!isoValue) {
+    return "—";
+  }
+  const dt = new Date(isoValue);
+  if (Number.isNaN(dt.getTime())) {
+    return String(isoValue);
+  }
+  return dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function formatTokenUsage(usage) {
+  if (!usage || typeof usage !== "object") {
+    return "—";
+  }
+  const inp = usage.input_tokens;
+  const out = usage.output_tokens;
+  if (inp === undefined && out === undefined) {
+    return "—";
+  }
+  return `${inp ?? 0}/${out ?? 0}`;
+}
+
+function renderAuditTable(logs) {
+  clearChildren(els.auditTbody);
+  if (!logs.length) {
+    const tr = document.createElement("tr");
+    const td = makeEl("td", "", "No audit log entries are visible for this filter and role.");
+    td.colSpan = 7;
+    tr.appendChild(td);
+    els.auditTbody.appendChild(tr);
+    return;
+  }
+  for (const row of logs) {
+    const tr = document.createElement("tr");
+    tr.appendChild(makeEl("td", "num-cell", formatAuditTime(row.created_at)));
+
+    const roleTd = document.createElement("td");
+    const roleBadge = makeEl("span", "badge", row.role);
+    roleBadge.dataset.access = row.role;
+    roleTd.appendChild(roleBadge);
+    tr.appendChild(roleTd);
+
+    tr.appendChild(makeEl("td", "audit-query-cell", row.query_text));
+
+    const outcomeTd = document.createElement("td");
+    const outcomeBadge = makeEl("span", "badge", row.abstained ? "abstained" : "answered");
+    outcomeBadge.dataset.status = row.abstained ? "superseded" : "active";
+    outcomeTd.appendChild(outcomeBadge);
+    tr.appendChild(outcomeTd);
+
+    tr.appendChild(makeEl("td", "num-cell", formatScore(row.top_rerank_prob, 3)));
+    const totalMs = row.latencies_ms ? row.latencies_ms.total_ms : 0;
+    tr.appendChild(makeEl("td", "num-cell", formatMs(totalMs)));
+    tr.appendChild(makeEl("td", "num-cell", formatTokenUsage(row.token_usage)));
+    els.auditTbody.appendChild(tr);
+  }
+}
+
+async function fetchAuditLogs(allowRetry = true) {
+  const token = getActiveToken();
+  if (!token) {
+    return;
+  }
+  els.auditError.hidden = true;
+  els.auditError.textContent = "";
+  const abstainedOnly = Boolean(els.auditAbstainedOnly && els.auditAbstainedOnly.checked);
+  try {
+    const url = `/v1/audit?limit=30&abstained_only=${abstainedOnly ? "true" : "false"}`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.status === 401 && allowRetry && state.demoMode && !state.manualToken) {
+      await fetchDemoTokens();
+      return fetchAuditLogs(false);
+    }
+    if (!res.ok) {
+      let detail = `Failed to load audit log (HTTP ${res.status}).`;
+      try {
+        const body = await res.json();
+        if (body.detail) {
+          detail = String(body.detail);
+        }
+      } catch {
+        // Keep generic message.
+      }
+      throw new Error(detail);
+    }
+    const data = await res.json();
+    const logs = Array.isArray(data.logs) ? data.logs : [];
+    els.auditDialogSubtitle.textContent =
+      `Showing ${data.total_returned ?? logs.length} queries (${data.abstained_count ?? 0} abstained) ` +
+      `visible to role "${data.role}" under PostgreSQL RLS.`;
+    renderAuditTable(logs);
+  } catch (err) {
+    els.auditError.textContent = err instanceof Error ? err.message : "Could not load audit log.";
+    els.auditError.hidden = false;
+  }
+}
+
 function renderCorpusTable(docs) {
   clearChildren(els.corpusTbody);
   if (!docs.length) {
     const tr = document.createElement("tr");
     const td = makeEl("td", "", "No documents are visible for this principal.");
-    td.colSpan = 6;
+    td.colSpan = 7;
     tr.appendChild(td);
     els.corpusTbody.appendChild(tr);
     return;
   }
+
+  const versionsByKey = new Map();
+  for (const doc of docs) {
+    const list = versionsByKey.get(doc.logical_doc_key) || [];
+    list.push(Number(doc.version));
+    versionsByKey.set(doc.logical_doc_key, list);
+  }
+
   for (const doc of docs) {
     const tr = document.createElement("tr");
     tr.appendChild(makeEl("td", "", doc.title));
@@ -612,6 +820,25 @@ function renderCorpusTable(docs) {
     tr.appendChild(accessTd);
 
     tr.appendChild(makeEl("td", "", doc.chunk_count));
+
+    const diffTd = document.createElement("td");
+    const keyVersions = (versionsByKey.get(doc.logical_doc_key) || []).sort((a, b) => a - b);
+    if (keyVersions.length >= 2 && doc.status === "active") {
+      const prevVer = keyVersions[keyVersions.length - 2];
+      const diffBtn = makeEl(
+        "button",
+        "secondary-btn diff-btn",
+        `Compare v${prevVer}→v${doc.version}`,
+      );
+      diffBtn.type = "button";
+      diffBtn.addEventListener("click", () => {
+        fetchDocumentDiff(doc.logical_doc_key);
+      });
+      diffTd.appendChild(diffBtn);
+    } else {
+      diffTd.textContent = "—";
+    }
+    tr.appendChild(diffTd);
     els.corpusTbody.appendChild(tr);
   }
 }
@@ -1168,6 +1395,27 @@ function wireEvents() {
 
   els.corpusBtn.addEventListener("click", () => {
     els.corpusDialog.showModal();
+  });
+
+  els.auditBtn.addEventListener("click", () => {
+    els.auditDialog.showModal();
+    fetchAuditLogs();
+  });
+
+  els.auditRefreshBtn.addEventListener("click", () => {
+    fetchAuditLogs();
+  });
+
+  els.auditAbstainedOnly.addEventListener("change", () => {
+    fetchAuditLogs();
+  });
+
+  els.diffCloseBtn.addEventListener("click", () => {
+    hideDiffPanel();
+  });
+
+  els.corpusDialog.addEventListener("close", () => {
+    hideDiffPanel();
   });
 
   els.authBtn.addEventListener("click", () => {

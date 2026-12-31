@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
 from uuid import UUID
@@ -227,3 +228,54 @@ class DocumentListResponse(StrictModel):
     active_count: int = Field(ge=0)
     total_count: int = Field(ge=0)
     documents: list[DocumentListItem] = Field(default_factory=list)
+
+
+class AuditLogItem(StrictModel):
+    """Single RLS-visible query execution entry from ``query_logs``."""
+
+    trace_id: str
+    principal_sub: str
+    role: AccessLevel
+    access_level: AccessLevel
+    query_text: str
+    abstained: bool
+    top_rerank_prob: float | None = Field(default=None, ge=0.0, le=1.0)
+    latencies_ms: StageLatenciesMs
+    token_usage: dict[str, int] = Field(default_factory=dict)
+    created_at: datetime
+
+
+class AuditLogResponse(StrictModel):
+    """RLS-filtered query audit telemetry returned to the caller's principal."""
+
+    tenant_id: str
+    role: AccessLevel
+    allowed_access_levels: list[str]
+    total_returned: int = Field(ge=0)
+    abstained_count: int = Field(ge=0)
+    logs: list[AuditLogItem] = Field(default_factory=list)
+
+
+class DiffLine(StrictModel):
+    """Single line inside a version-to-version document diff."""
+
+    kind: Literal["context", "added", "removed"]
+    text: str
+    from_line: int | None = Field(default=None, ge=1)
+    to_line: int | None = Field(default=None, ge=1)
+
+
+class DocumentVersionDiffResponse(StrictModel):
+    """Line-level diff between two authorized versions of a logical document."""
+
+    tenant_id: str
+    logical_doc_key: str
+    title: str
+    access_level: AccessLevel
+    from_version: int = Field(ge=1)
+    to_version: int = Field(ge=1)
+    from_status: DocumentStatus
+    to_status: DocumentStatus
+    added_lines: int = Field(ge=0)
+    removed_lines: int = Field(ge=0)
+    lines: list[DiffLine] = Field(default_factory=list)

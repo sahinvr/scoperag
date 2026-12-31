@@ -139,6 +139,9 @@ def test_ui_access_gate_markup_csp_hygiene_and_css_guards() -> None:
         'data-layer="admin"',
         'id="gate-jwt-form"',
         'id="gate-return-btn"',
+        'id="audit-btn"',
+        'id="audit-dialog"',
+        'id="diff-panel"',
     ):
         assert marker in index_html, f"Missing expected access-gate marker: {marker}"
 

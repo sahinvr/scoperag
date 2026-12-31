@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import difflib
 import threading
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import (
     APIRouter,
@@ -18,6 +20,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import StreamingResponse
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
 
@@ -31,7 +34,7 @@ from scoperag.api.auth import (
 from scoperag.api.limits import DailyQuotaTracker, SlidingWindowRateLimiter
 from scoperag.config import Settings
 from scoperag.constants import AccessLevel
-from scoperag.db.models import Chunk, Document
+from scoperag.db.models import Chunk, Document, QueryLog
 from scoperag.db.session import rls_session
 from scoperag.generation.providers import LLMProvider, create_llm_provider
 from scoperag.generation.service import run_query, stream_query
@@ -40,16 +43,21 @@ from scoperag.ingest.embedder import EmbeddingProvider, OnnxBgeEmbedder
 from scoperag.ingest.service import ingest_document
 from scoperag.retrieval.reranker import OnnxCrossEncoderReranker, RerankerProvider
 from scoperag.schemas import (
+    AuditLogItem,
+    AuditLogResponse,
     DemoTokenItem,
     DemoTokensResponse,
+    DiffLine,
     DocumentIngestRequest,
     DocumentIngestResponse,
     DocumentListItem,
     DocumentListResponse,
     DocumentStatus,
+    DocumentVersionDiffResponse,
     Principal,
     QueryRequest,
     QueryResponse,
+    StageLatenciesMs,
 )
 
 router = APIRouter(prefix="/v1", tags=["v1"])
@@ -124,6 +132,90 @@ def _infer_format(filename: str | None) -> Literal["markdown", "text", "pdf"]:
     if suffix in {".md", ".markdown"}:
         return "markdown"
     return "text"
+
+
+def _coerce_token_usage(raw: Any) -> dict[str, int]:
+    if not isinstance(raw, dict):
+        return {}
+    result: dict[str, int] = {}
+    for key, value in raw.items():
+        if isinstance(key, str) and isinstance(value, (int, float)) and not isinstance(value, bool):
+            result[key] = int(value)
+    return result
+
+
+def _reconstruct_document_lines(chunks: Sequence[Chunk]) -> list[str]:
+    lines: list[str] = []
+    last_breadcrumb: str | None = None
+    for chunk in chunks:
+        crumb = (chunk.section_breadcrumb or "").strip()
+        if crumb and crumb != last_breadcrumb:
+            lines.append(f"## {crumb}")
+            last_breadcrumb = crumb
+        for line in chunk.content.splitlines():
+            lines.append(line)
+    return lines
+
+
+def _compute_line_diff(
+    old_lines: Sequence[str],
+    new_lines: Sequence[str],
+) -> tuple[list[DiffLine], int, int]:
+    matcher = difflib.SequenceMatcher(a=old_lines, b=new_lines)
+    diff_lines: list[DiffLine] = []
+    added_count = 0
+    removed_count = 0
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            for offset in range(i2 - i1):
+                diff_lines.append(
+                    DiffLine(
+                        kind="context",
+                        text=old_lines[i1 + offset],
+                        from_line=i1 + offset + 1,
+                        to_line=j1 + offset + 1,
+                    )
+                )
+        elif tag == "delete":
+            for offset in range(i2 - i1):
+                diff_lines.append(
+                    DiffLine(
+                        kind="removed",
+                        text=old_lines[i1 + offset],
+                        from_line=i1 + offset + 1,
+                    )
+                )
+                removed_count += 1
+        elif tag == "insert":
+            for offset in range(j2 - j1):
+                diff_lines.append(
+                    DiffLine(
+                        kind="added",
+                        text=new_lines[j1 + offset],
+                        to_line=j1 + offset + 1,
+                    )
+                )
+                added_count += 1
+        elif tag == "replace":
+            for offset in range(i2 - i1):
+                diff_lines.append(
+                    DiffLine(
+                        kind="removed",
+                        text=old_lines[i1 + offset],
+                        from_line=i1 + offset + 1,
+                    )
+                )
+                removed_count += 1
+            for offset in range(j2 - j1):
+                diff_lines.append(
+                    DiffLine(
+                        kind="added",
+                        text=new_lines[j1 + offset],
+                        to_line=j1 + offset + 1,
+                    )
+                )
+                added_count += 1
+    return (diff_lines, added_count, removed_count)
 
 
 @router.post("/demo/tokens", response_model=DemoTokensResponse)
@@ -221,6 +313,152 @@ async def list_documents(
         active_count=active_count,
         total_count=len(items),
         documents=items,
+    )
+
+
+@router.get("/audit", response_model=AuditLogResponse)
+async def list_audit_logs(
+    request: Request,
+    limit: int = Query(default=25, ge=1, le=100),
+    abstained_only: bool = Query(default=False),
+    auth: AuthContext = Depends(get_auth_context),  # noqa: B008
+) -> AuditLogResponse:
+    """List recent RLS-filtered query telemetry entries from ``query_logs``."""
+    settings: Settings = request.app.state.settings
+    _enforce_rate_limit(request)
+
+    stmt = select(QueryLog).order_by(QueryLog.created_at.desc()).limit(limit)
+    if abstained_only:
+        stmt = stmt.where(QueryLog.abstained.is_(True))
+
+    async with rls_session(
+        request.app.state.session_factory,
+        auth.principal,
+        iterative_scan=settings.hnsw_iterative_scan,
+    ) as session:
+        rows = (await session.execute(stmt)).scalars().all()
+
+    items: list[AuditLogItem] = []
+    for row in rows:
+        try:
+            latencies = StageLatenciesMs.model_validate(row.latencies_json or {})
+        except ValidationError:
+            latencies = StageLatenciesMs()
+        items.append(
+            AuditLogItem(
+                trace_id=row.trace_id,
+                principal_sub=row.principal_sub,
+                role=AccessLevel(row.role),
+                access_level=AccessLevel(row.access_level),
+                query_text=row.query_text,
+                abstained=bool(row.abstained),
+                top_rerank_prob=row.top_rerank_prob,
+                latencies_ms=latencies,
+                token_usage=_coerce_token_usage(row.token_usage_json),
+                created_at=row.created_at,
+            )
+        )
+
+    abstained_count = sum(1 for item in items if item.abstained)
+    return AuditLogResponse(
+        tenant_id=auth.principal.tenant_id,
+        role=auth.principal.role,
+        allowed_access_levels=list(auth.principal.allowed_access_levels),
+        total_returned=len(items),
+        abstained_count=abstained_count,
+        logs=items,
+    )
+
+
+@router.get("/documents/diff", response_model=DocumentVersionDiffResponse)
+async def diff_document_versions(
+    request: Request,
+    logical_doc_key: str = Query(..., min_length=1, max_length=200),
+    from_version: int | None = Query(default=None, ge=1),
+    to_version: int | None = Query(default=None, ge=1),
+    auth: AuthContext = Depends(get_auth_context),  # noqa: B008
+) -> DocumentVersionDiffResponse:
+    """Compute a line-level diff between two authorized versions of a document."""
+    settings: Settings = request.app.state.settings
+    _enforce_rate_limit(request)
+
+    async with rls_session(
+        request.app.state.session_factory,
+        auth.principal,
+        iterative_scan=settings.hnsw_iterative_scan,
+    ) as session:
+        docs_stmt = (
+            select(Document)
+            .where(Document.logical_doc_key == logical_doc_key)
+            .order_by(Document.version.asc())
+        )
+        docs = list((await session.execute(docs_stmt)).scalars().all())
+        if len(docs) < 2:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="At least two authorized versions are required to compare a document.",
+            )
+
+        by_version = {doc.version: doc for doc in docs}
+        if from_version is None and to_version is None:
+            from_doc, to_doc = docs[-2], docs[-1]
+        elif from_version is not None and to_version is not None:
+            if from_version not in by_version or to_version not in by_version:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Requested document version was not found for this role.",
+                )
+            from_doc, to_doc = by_version[from_version], by_version[to_version]
+        elif from_version is not None:
+            if from_version not in by_version:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Requested document version was not found for this role.",
+                )
+            from_doc = by_version[from_version]
+            to_doc = docs[-1] if docs[-1].version != from_doc.version else docs[-2]
+        else:
+            assert to_version is not None
+            if to_version not in by_version:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Requested document version was not found for this role.",
+                )
+            to_doc = by_version[to_version]
+            from_doc = docs[-2] if docs[-2].version != to_doc.version else docs[-1]
+
+        if from_doc.version == to_doc.version:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="from_version and to_version must refer to different document versions.",
+            )
+
+        chunks_stmt = (
+            select(Chunk)
+            .where(Chunk.document_id.in_([from_doc.id, to_doc.id]))
+            .order_by(Chunk.chunk_index.asc())
+        )
+        chunks = list((await session.execute(chunks_stmt)).scalars().all())
+
+    old_chunks = [c for c in chunks if c.document_id == from_doc.id]
+    new_chunks = [c for c in chunks if c.document_id == to_doc.id]
+    diff_lines, added_count, removed_count = _compute_line_diff(
+        _reconstruct_document_lines(old_chunks),
+        _reconstruct_document_lines(new_chunks),
+    )
+
+    return DocumentVersionDiffResponse(
+        tenant_id=auth.principal.tenant_id,
+        logical_doc_key=to_doc.logical_doc_key,
+        title=to_doc.title,
+        access_level=AccessLevel(to_doc.access_level),
+        from_version=from_doc.version,
+        to_version=to_doc.version,
+        from_status=DocumentStatus(from_doc.status),
+        to_status=DocumentStatus(to_doc.status),
+        added_lines=added_count,
+        removed_lines=removed_count,
+        lines=diff_lines,
     )
 
 

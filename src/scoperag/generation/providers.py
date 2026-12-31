@@ -129,6 +129,21 @@ class GeminiRestProvider:
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout_seconds
         self._transport = transport
+        self._client: httpx.AsyncClient | None = None
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                timeout=self._timeout,
+                transport=self._transport,
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            )
+        return self._client
+
+    async def aclose(self) -> None:
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
+        self._client = None
 
     @property
     def name(self) -> str:
@@ -170,14 +185,14 @@ class GeminiRestProvider:
 
     async def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
         url = f"{self._base_url}/models/{self._model}:generateContent"
-        async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
-            response = await client.post(
-                url,
-                headers=self._headers(),
-                json=self._payload(system_prompt, user_prompt),
-            )
-            response.raise_for_status()
-            data: dict[str, Any] = response.json()
+        client = self._get_client()
+        response = await client.post(
+            url,
+            headers=self._headers(),
+            json=self._payload(system_prompt, user_prompt),
+        )
+        response.raise_for_status()
+        data: dict[str, Any] = response.json()
 
         return GenerationResult(
             text=self._extract_text(data).strip(),
@@ -187,15 +202,13 @@ class GeminiRestProvider:
 
     async def stream(self, system_prompt: str, user_prompt: str) -> AsyncIterator[str]:
         url = f"{self._base_url}/models/{self._model}:streamGenerateContent?alt=sse"
-        async with (
-            httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client,
-            client.stream(
-                "POST",
-                url,
-                headers=self._headers(),
-                json=self._payload(system_prompt, user_prompt),
-            ) as response,
-        ):
+        client = self._get_client()
+        async with client.stream(
+            "POST",
+            url,
+            headers=self._headers(),
+            json=self._payload(system_prompt, user_prompt),
+        ) as response:
             response.raise_for_status()
             async for line in response.aiter_lines():
                 if not line.startswith("data:"):
@@ -233,6 +246,21 @@ class OpenAICompatProvider:
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout_seconds
         self._transport = transport
+        self._client: httpx.AsyncClient | None = None
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                timeout=self._timeout,
+                transport=self._transport,
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            )
+        return self._client
+
+    async def aclose(self) -> None:
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
+        self._client = None
 
     @property
     def name(self) -> str:
@@ -257,14 +285,14 @@ class OpenAICompatProvider:
 
     async def generate(self, system_prompt: str, user_prompt: str) -> GenerationResult:
         url = f"{self._base_url}/chat/completions"
-        async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
-            response = await client.post(
-                url,
-                headers=self._headers(),
-                json=self._payload(system_prompt, user_prompt, stream=False),
-            )
-            response.raise_for_status()
-            data: dict[str, Any] = response.json()
+        client = self._get_client()
+        response = await client.post(
+            url,
+            headers=self._headers(),
+            json=self._payload(system_prompt, user_prompt, stream=False),
+        )
+        response.raise_for_status()
+        data: dict[str, Any] = response.json()
 
         choices = data.get("choices") or []
         text = str((choices[0].get("message") or {}).get("content", "")).strip() if choices else ""
@@ -278,15 +306,13 @@ class OpenAICompatProvider:
 
     async def stream(self, system_prompt: str, user_prompt: str) -> AsyncIterator[str]:
         url = f"{self._base_url}/chat/completions"
-        async with (
-            httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client,
-            client.stream(
-                "POST",
-                url,
-                headers=self._headers(),
-                json=self._payload(system_prompt, user_prompt, stream=True),
-            ) as response,
-        ):
+        client = self._get_client()
+        async with client.stream(
+            "POST",
+            url,
+            headers=self._headers(),
+            json=self._payload(system_prompt, user_prompt, stream=True),
+        ) as response:
             response.raise_for_status()
             async for line in response.aiter_lines():
                 if not line.startswith("data:"):

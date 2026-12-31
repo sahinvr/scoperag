@@ -148,8 +148,15 @@ async def test_gemini_and_openai_compat_providers_via_mock_transport() -> None:
     res = await gem.generate("sys", "usr")
     assert res.text == "14 days [1]."
     assert res.token_usage == {"input_tokens": 50, "output_tokens": 6}
+    gem_client = gem._client
+    assert gem_client is not None
+    assert gem_client.is_closed is False
     streamed = "".join([d async for d in gem.stream("sys", "usr")])
     assert streamed == "Refunds take 14 days [1]."
+    assert gem._client is gem_client
+    await gem.aclose()
+    assert gem._client is None
+    assert gem_client.is_closed is True
 
     def _oai_handler(request: httpx.Request) -> httpx.Response:
         assert request.headers["authorization"] == "Bearer oai-key"
@@ -177,8 +184,15 @@ async def test_gemini_and_openai_compat_providers_via_mock_transport() -> None:
     res_oai = await oai.generate("sys", "usr")
     assert res_oai.text == "Hello [1]."
     assert res_oai.token_usage == {"input_tokens": 40, "output_tokens": 4}
+    oai_client = oai._client
+    assert oai_client is not None
+    assert oai_client.is_closed is False
     streamed_oai = "".join([d async for d in oai.stream("sys", "usr")])
     assert streamed_oai == "Hello [1]."
+    assert oai._client is oai_client
+    await oai.aclose()
+    assert oai._client is None
+    assert oai_client.is_closed is True
 
     # Missing API key falls back safely to ExtractiveGroundedProvider.
     assert isinstance(
