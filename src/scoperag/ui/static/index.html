@@ -33,22 +33,22 @@
     </fieldset>
 
     <div class="header-actions">
-      <button type="button" id="corpus-btn" class="ghost-btn" data-workspace-only>
-        Authorized corpus (<span id="corpus-count">—</span>)
+      <button type="button" id="corpus-btn" class="ghost-btn" data-workspace-only aria-label="Open authorized corpus">
+        Corpus (<span id="corpus-count">—</span>)
       </button>
-      <button type="button" id="audit-btn" class="ghost-btn" data-workspace-only>
+      <button type="button" id="audit-btn" class="ghost-btn" data-workspace-only aria-label="Open RLS query audit log">
         <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="9"></circle>
           <path d="M12 7v5l3 2"></path>
         </svg>
-        Audit log
+        Audit
       </button>
-      <button type="button" id="gate-return-btn" class="ghost-btn" data-workspace-only>
+      <button type="button" id="gate-return-btn" class="ghost-btn" data-workspace-only aria-label="Return to access clearance gate">
         <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <rect x="3" y="11" width="18" height="10" rx="2"></rect>
           <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
         </svg>
-        Access gate
+        Gate
       </button>
       <button type="button" id="auth-btn" class="ghost-btn" hidden>
         Set token

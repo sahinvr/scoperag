@@ -11,6 +11,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.exc import OperationalError
 
+from scoperag import __version__
 from scoperag.api.app import create_app, probe_database_health
 from scoperag.config import Settings
 from scoperag.constants import EMBEDDING_DIM, RLS_PROTECTED_TABLES, AccessLevel
@@ -217,6 +218,6 @@ async def test_health_endpoint_via_http() -> None:
     assert resp.status_code == 200
     payload = resp.json()
     assert payload["status"] == "ok"
-    assert payload["version"] == "0.1.6"
+    assert payload["version"] == __version__
     assert payload["rls_enforced"] is True
     await app.state.engine.dispose()

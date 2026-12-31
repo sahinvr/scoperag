@@ -671,3 +671,148 @@ async def test_demo_seed_and_documents_rls_live_postgres(
             all_data = all_resp.json()
             assert all_data["active_count"] == expected_active
             assert all_data["total_count"] == expected_total
+
+
+async def test_audit_and_document_diff_rls_live_postgres(
+    app_engine: AsyncEngine,
+    seeded_tenant_prefix: str,
+) -> None:
+    from httpx import ASGITransport, AsyncClient
+
+    from scoperag.api.app import create_app
+    from scoperag.api.auth import create_access_token
+    from scoperag.config import Settings
+    from scoperag.demo import seed_demo_corpus
+
+    factory = create_session_factory(app_engine)
+    tenant = f"{seeded_tenant_prefix}_v021"
+    other_tenant = f"{seeded_tenant_prefix}_other"
+    embedder = HashTestEmbedder()
+    reranker = LexicalTestReranker()
+
+    await seed_demo_corpus(factory, tenant_id=tenant, embedder=embedder)
+
+    settings = Settings(
+        jwt_secret="integration-test-jwt-secret-min-32-bytes",
+        demo_mode=True,
+        demo_tenant_id=tenant,
+    )
+    app = create_app(
+        settings=settings,
+        engine=app_engine,
+        embedder=embedder,
+        reranker=reranker,
+        llm_provider=ExtractiveGroundedProvider(),
+    )
+
+    def _auth_header(sub: str, target_tenant: str, role: AccessLevel) -> dict[str, str]:
+        token = create_access_token(
+            Principal(sub=sub, tenant_id=target_tenant, role=role),
+            secret=settings.jwt_secret,
+            algorithm=settings.jwt_algorithm,
+            read_only=True,
+        )
+        return {"Authorization": f"Bearer {token}"}
+
+    pub_headers = _auth_header("pub-1", tenant, AccessLevel.PUBLIC)
+    eng_headers = _auth_header("eng-1", tenant, AccessLevel.ENGINEERING)
+    adm_headers = _auth_header("adm-1", tenant, AccessLevel.ADMIN)
+    other_headers = _auth_header("oth-1", other_tenant, AccessLevel.ADMIN)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # Execute real queries across all 3 roles so query_logs rows are written under RLS.
+        pub_q = await client.post(
+            "/v1/query",
+            headers=pub_headers,
+            json={"query": "What is the Senior Software Engineer L5 salary band?", "stream": False},
+        )
+        assert pub_q.status_code == 200
+        assert pub_q.json()["abstained"] is True
+
+        eng_q = await client.post(
+            "/v1/query",
+            headers=eng_headers,
+            json={
+                "query": "How do I mitigate alert ERR-4092 in the payments queue?",
+                "stream": False,
+            },
+        )
+        assert eng_q.status_code == 200
+
+        adm_q = await client.post(
+            "/v1/query",
+            headers=adm_headers,
+            json={"query": "What is the Senior Software Engineer L5 salary band?", "stream": False},
+        )
+        assert adm_q.status_code == 200
+
+        # 1. Verify /v1/audit respects FORCE RLS hierarchy and tenant isolation.
+        pub_audit = await client.get("/v1/audit?limit=25", headers=pub_headers)
+        assert pub_audit.status_code == 200
+        pub_logs = pub_audit.json()["logs"]
+        assert len(pub_logs) == 1
+        assert {row["role"] for row in pub_logs} == {"public"}
+
+        pub_abs = await client.get("/v1/audit?limit=25&abstained_only=true", headers=pub_headers)
+        assert pub_abs.status_code == 200
+        assert len(pub_abs.json()["logs"]) >= 1
+        assert all(
+            row["abstained"] is True and row["role"] == "public" for row in pub_abs.json()["logs"]
+        )
+
+        eng_audit = await client.get("/v1/audit?limit=25", headers=eng_headers)
+        assert eng_audit.status_code == 200
+        assert {row["role"] for row in eng_audit.json()["logs"]} == {"public", "engineering"}
+
+        adm_audit = await client.get("/v1/audit?limit=25", headers=adm_headers)
+        assert adm_audit.status_code == 200
+        assert {row["role"] for row in adm_audit.json()["logs"]} == {
+            "public",
+            "engineering",
+            "admin",
+        }
+
+        oth_audit = await client.get("/v1/audit?limit=25", headers=other_headers)
+        assert oth_audit.status_code == 200
+        assert oth_audit.json()["total_returned"] == 0
+
+        # 2. Verify /v1/documents/diff respects FORCE RLS hierarchy and tenant isolation.
+        pub_diff = await client.get(
+            "/v1/documents/diff?logical_doc_key=policy/refund",
+            headers=pub_headers,
+        )
+        assert pub_diff.status_code == 200
+        pd_body = pub_diff.json()
+        assert pd_body["from_version"] == 1
+        assert pd_body["to_version"] == 2
+        assert pd_body["added_lines"] > 0
+        assert pd_body["removed_lines"] > 0
+        removed_text = "\n".join(
+            line["text"] for line in pd_body["lines"] if line["kind"] == "removed"
+        )
+        added_text = "\n".join(line["text"] for line in pd_body["lines"] if line["kind"] == "added")
+        assert "30 days" in removed_text
+        assert "14 days" in added_text
+
+        hidden_diff = await client.get(
+            "/v1/documents/diff?logical_doc_key=runbook/deploy-rollback",
+            headers=pub_headers,
+        )
+        assert hidden_diff.status_code == 404
+
+        eng_diff = await client.get(
+            "/v1/documents/diff?logical_doc_key=runbook/deploy-rollback",
+            headers=eng_headers,
+        )
+        assert eng_diff.status_code == 200
+        ed_body = eng_diff.json()
+        assert ed_body["from_version"] == 1
+        assert ed_body["to_version"] == 2
+        assert ed_body["added_lines"] > 0
+        assert ed_body["removed_lines"] > 0
+
+        cross_tenant_diff = await client.get(
+            "/v1/documents/diff?logical_doc_key=policy/refund",
+            headers=other_headers,
+        )
+        assert cross_tenant_diff.status_code == 404

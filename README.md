@@ -11,16 +11,16 @@
 
 The demo comes preloaded with **NovaCloud**, a fictional company knowledge base containing **18 documents** across **3 access levels** (`public`, `engineering`, `admin`), including **3 older policy versions (`v1`) replaced by newer ones (`v2`)**.
 
-1. **Start as `Public` (`7` visible documents):** click **RBAC trap** (*"What is the Senior Software Engineer L5 salary band?"*).
+1. **Pick a clearance role on the 2.5D Access Gate:** preview the 3 PostgreSQL RLS strata (`Public: 7` · `Engineering: 13` · `Admin: 18`) and live `SET LOCAL app.current_roles` readout, then click **Enter workspace as Public** (or **Test RBAC trap** to jump straight into the salary test). Self-hosted deployments with `SCOPERAG_DEMO_MODE=false` can sign in on the **Bearer JWT** tab.
+2. **Test the RBAC trap as `Public` (`7` visible documents):** ask *"What is the Senior Software Engineer L5 salary band?"*.
    → ScopeRAG refuses to answer (`Abstained`) because `public` users cannot access `admin` salary docs.
-2. **Switch the top bar to `Admin` (`18` visible documents):** the same question runs automatically.
+3. **Switch the top bar to `Admin` (`18` visible documents):** the same question runs automatically.
    → ScopeRAG answers **`$145,000 to $175,000 USD [1]`** with verified source citations.
-3. **Click `[1]` inside the answer:** the right-hand **Retrieval Inspector** highlights and opens the exact paragraph that backs the answer, along with its search scores and stage latencies.
-4. **Try the other one-click scenarios:**
-   - **Version v1 to v2** — confirms the outdated 30-day refund policy is ignored in favor of the active 14-day policy.
-   - **Exact code ERR-4092** — switches to an engineering incident code (visible to `Engineering` and `Admin`, hidden from `Public`).
-   - **Out-of-scope abstention** — asks an unrelated question to show the confidence gate refusing to guess.
-5. **Click `Authorized corpus`:** view the exact list of documents your current role is allowed to see (including `active` vs. `superseded` versions).
+4. **Click `[1]` inside the answer:** the right-hand **Retrieval Inspector** highlights and opens the exact paragraph that backs the answer, along with its search scores and stage latencies.
+5. **Inspect `v1 → v2` diffs & RLS audit logs:**
+   - Click **`Corpus`** → **`Compare v1→v2`** on *Refund Policy* to inspect the line-by-line policy update (`30 days` → `14 days`).
+   - Click **`Audit`** to open the live RLS-filtered query log with timestamps, outcomes, rerank probabilities, latencies, token usage, and an **Abstained only** filter.
+   - Click **`Gate`** anytime to return to the 2.5D Access Clearance Gate.
 
 ---
 
@@ -184,9 +184,11 @@ Re-sending the same `logical_doc_key` with new text automatically creates `v2` a
 | `GET` | `/health` | Public | Database connectivity, `pgvector` version & RLS enforcement check |
 | `POST` | `/v1/demo/tokens` | Public (opt-in) | Read-only demo JWTs (`404` when `SCOPERAG_DEMO_MODE=false`) |
 | `GET` | `/v1/documents` | Bearer JWT | Role-filtered document catalog (`?include_superseded=true` supported) |
+| `GET` | `/v1/documents/diff` | Bearer JWT | Line-level diff between two authorized versions (`?logical_doc_key=...`) |
 | `POST` | `/v1/documents` | Write JWT | Ingest or atomically update a Markdown/text document |
 | `POST` | `/v1/documents/upload` | Write JWT | Upload a `.md`, `.txt`, or `.pdf` file (5 MB default cap) |
 | `POST` | `/v1/query` | Bearer JWT | Hybrid RAG query (`JSON` or SSE streaming) |
+| `GET` | `/v1/audit` | Bearer JWT | RLS-filtered recent query telemetry (`?limit=25&abstained_only=false`) |
 
 </details>
 

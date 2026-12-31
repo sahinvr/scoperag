@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from scoperag import __version__
 from scoperag.api.app import create_app, validate_runtime_security
 from scoperag.config import DEFAULT_DEV_JWT_SECRET, Settings
 from scoperag.db.session import prepare_asyncpg_url
@@ -72,7 +73,7 @@ def test_validate_runtime_security() -> None:
     )
     validate_runtime_security(strong)
     app = create_app(settings=strong, engine=SimpleNamespace(dispose=lambda: None))  # type: ignore[arg-type]
-    assert app.version == "0.1.6"
+    assert app.version == __version__
 
 
 def test_deploy_blueprints_and_neon_sql_safety() -> None:
