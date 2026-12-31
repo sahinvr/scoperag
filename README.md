@@ -26,15 +26,32 @@ The demo comes preloaded with **NovaCloud**, a fictional company knowledge base 
 
 ## See It in Action
 
-Both screenshots below are captured directly from **[https://scoperag-demo.onrender.com](https://scoperag-demo.onrender.com)** running the exact same question under two different roles:
+All screenshots below are captured directly from **[https://scoperag-demo.onrender.com](https://scoperag-demo.onrender.com)** running `v0.2.1` live on Neon PostgreSQL + Render Free:
+
+### 2.5D Access Clearance Gate (Dark theme) — Preview RLS strata before entering
+![ScopeRAG 2.5D Isometric Access Clearance Gate — Admin role dark mode with live PostgreSQL RLS strata preview](docs/screenshots/live-access-gate-dark.png)
+*Interactive pure CSS/SVG 2.5D clearance selector with live `SET LOCAL app.current_roles` readout, one-click **Test RBAC trap**, and a **Bearer JWT** tab for self-hosted deployments.*
 
 ### `Admin` role (Light theme) — Grounded answer & source inspector
 ![ScopeRAG Admin Light Mode — Grounded answer with verified citation and Retrieval Inspector](docs/screenshots/live-admin-light.png)
-*Sees 18 active documents (21 total versions). Answers `$145,000 to $175,000 USD [1]` using `gemini-2.5-flash` with `Rerank 1.000` (`4049 ms` on a 0.1-vCPU free container) and opens the exact source chunk on click.*
+*Single-row workspace topbar (`Corpus (18)`, `Audit`, `Gate`). Answers `$145,000 to $175,000 USD [1]` using `gemini-2.5-flash` (`Citations: verified`, `Rerank 1.000`, `18568 ms` total on a 0.1-vCPU free container) and opens chunk `#1` on click.*
 
 ### `Public` role (Dark theme) — Access blocked & zero leakage
 ![ScopeRAG Public Dark Mode — Abstained with zero unauthorized salary leakage](docs/screenshots/live-public-abstained-dark.png)
-*Sees only 7 active documents (9 total versions). Admin documents are excluded by PostgreSQL before search, scoring `Rerank 0.000` and triggering safe abstention (`LLM 0.0 ms`, zero salary leaked).*
+*Sees only 7 active documents (9 total versions). Admin documents are excluded by PostgreSQL before search, scoring `Rerank 0.000` and triggering safe abstention (`LLM 0.0 ms`, `8313 ms` total, zero salary leaked).*
+
+<details>
+<summary><strong>View live v1 → v2 Version Diff &amp; RLS Audit Log screenshots</strong></summary>
+
+### `v1 → v2` Version Diff (`Corpus` modal, Light theme)
+![ScopeRAG Version Diff — Refund Policy v1 to v2 line-level diff inside Authorized Corpus modal](docs/screenshots/live-version-diff-light.png)
+*Line-by-line `difflib` diff rendered under PostgreSQL RLS (`policy/refund`, `+6 -4`), clearly contrasting the superseded `30 days` rule against the active `14 days` policy.*
+
+### RLS Query Audit Log (`Audit` modal, Dark theme)
+![ScopeRAG RLS Query Audit Log — Live PostgreSQL query_logs table filtered by role](docs/screenshots/live-audit-log-dark.png)
+*Live `query_logs` rows filtered by PostgreSQL RLS (`19` queries, `8` abstained visible to `admin`) showing role, outcome, rerank probability, latency, and streaming token usage (`552/33`), with an **Abstained only** filter.*
+
+</details>
 
 ---
 
