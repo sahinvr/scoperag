@@ -73,6 +73,12 @@ async def test_ui_index_csp_nonce_and_static_assets() -> None:
         assert r2.status_code == 200
         assert "text/html" in r1.headers["content-type"]
         assert "__CSP_NONCE__" not in r1.text
+        assert "__CSS_VER__" not in r1.text
+        assert "__JS_VER__" not in r1.text
+        assert "__ICON_VER__" not in r1.text
+        assert re.search(r"/static/styles\.css\?v=[0-9a-f]{8}", r1.text) is not None
+        assert re.search(r"/static/app\.js\?v=[0-9a-f]{8}", r1.text) is not None
+        assert re.search(r"/static/favicon\.svg\?v=[0-9a-f]{8}", r1.text) is not None
         assert r1.headers["x-frame-options"] == "DENY"
         assert r1.headers["x-content-type-options"] == "nosniff"
         assert r1.headers["referrer-policy"] == "no-referrer"
@@ -115,6 +121,36 @@ def test_ui_app_js_has_no_dangerous_dom_sinks() -> None:
     )
     for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
         assert sink not in app_js, f"Dangerous DOM sink found in app.js: {sink}"
+
+
+def test_ui_access_gate_markup_csp_hygiene_and_css_guards() -> None:
+    index_html = (REPO_ROOT / "src" / "scoperag" / "ui" / "static" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    styles_css = (REPO_ROOT / "src" / "scoperag" / "ui" / "static" / "styles.css").read_text(
+        encoding="utf-8"
+    )
+
+    for marker in (
+        'id="access-gate"',
+        'id="iso-stage"',
+        'data-layer="public"',
+        'data-layer="engineering"',
+        'data-layer="admin"',
+        'id="gate-jwt-form"',
+        'id="gate-return-btn"',
+    ):
+        assert marker in index_html, f"Missing expected access-gate marker: {marker}"
+
+    assert re.search(r"\bstyle\s*=", index_html, flags=re.IGNORECASE) is None
+
+    for selector in (".iso-stack", ".iso-layer", "is-tilting", "@media (prefers-reduced-motion:"):
+        assert selector in styles_css, f"Missing expected CSS rule: {selector}"
+
+    app_js = (REPO_ROOT / "src" / "scoperag" / "ui" / "static" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    assert "syncRoleSwitcherAvailability" in app_js
 
 
 def test_packaged_demo_corpus_matches_benchmark_corpus() -> None:

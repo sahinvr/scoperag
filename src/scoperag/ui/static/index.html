@@ -6,26 +6,26 @@
   <meta name="color-scheme" content="light dark">
   <script nonce="__CSP_NONCE__">try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
   <title>ScopeRAG — RBAC &amp; Version-Aware Hybrid RAG</title>
-  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=__ICON_VER__">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
-  <link rel="stylesheet" href="/static/styles.css">
-  <script type="module" nonce="__CSP_NONCE__" src="/static/app.js"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=__CSS_VER__">
+  <script type="module" nonce="__CSP_NONCE__" src="/static/app.js?v=__JS_VER__"></script>
 </head>
-<body>
-  <a href="#query-input" class="skip-link visually-hidden">Skip to query input</a>
+<body data-view="gate">
+  <a href="#app-main" class="skip-link visually-hidden">Skip to main content</a>
 
   <header class="topbar">
     <div class="brand-group">
-      <img src="/static/favicon.svg" alt="" width="28" height="28" class="brand-mark">
+      <img src="/static/favicon.svg?v=__ICON_VER__" alt="" width="28" height="28" class="brand-mark">
       <div class="brand-text">
         <h1>ScopeRAG</h1>
         <p class="brand-subtitle">PostgreSQL RLS, pgvector, FTS &amp; ONNX reranking</p>
       </div>
     </div>
 
-    <fieldset class="role-switcher" aria-label="Active demo role">
+    <fieldset class="role-switcher" aria-label="Active demo role" data-workspace-only>
       <legend class="visually-hidden">Switch active access role</legend>
       <button type="button" class="role-btn" data-role="public" aria-pressed="true">Public</button>
       <button type="button" class="role-btn" data-role="engineering" aria-pressed="false">Engineering</button>
@@ -33,8 +33,15 @@
     </fieldset>
 
     <div class="header-actions">
-      <button type="button" id="corpus-btn" class="ghost-btn">
+      <button type="button" id="corpus-btn" class="ghost-btn" data-workspace-only>
         Authorized corpus (<span id="corpus-count">—</span>)
+      </button>
+      <button type="button" id="gate-return-btn" class="ghost-btn" data-workspace-only>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="11" width="18" height="10" rx="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        </svg>
+        Access gate
       </button>
       <button type="button" id="auth-btn" class="ghost-btn" hidden>
         Set token
@@ -46,7 +53,7 @@
       <button type="button" id="theme-toggle" class="icon-btn" aria-label="Toggle color theme">
         <svg class="icon-sun" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="4"></circle>
-          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l1.41-1.41M19.07 4.93l1.41 1.41"></path>
         </svg>
         <svg class="icon-moon" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"></path>
@@ -57,134 +64,351 @@
     </div>
   </header>
 
-  <div class="rls-strip" id="rls-strip">
-    <span class="rls-strip-label">Database security boundary</span>
-    <span class="rls-scope-value" id="rls-scope-text">Tenant demo: public</span>
-    <span class="rls-mode-note" id="mode-note">Initializing session</span>
-  </div>
-
   <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
-  <main class="workspace">
-    <section class="query-pane" aria-labelledby="query-heading">
-      <div class="pane-head">
-        <h2 id="query-heading">Grounded query</h2>
-        <span class="pane-meta" id="active-role-badge" data-role="public">role: public</span>
+  <main id="app-main" class="app-main">
+    <section id="access-gate" class="access-gate" aria-labelledby="gate-heading">
+      <div class="gate-controls">
+        <div class="gate-intro">
+          <h2 id="gate-heading" class="gate-title" tabindex="-1">Choose your database clearance</h2>
+          <p class="gate-lead">PostgreSQL Row-Level Security filters every vector and full-text query before chunks ever reach the model.</p>
+        </div>
+
+        <div class="gate-tabs" role="tablist" aria-label="Sign-in method">
+          <button type="button" role="tab" id="tab-demo-roles" class="gate-tab" aria-selected="true" data-gate-tab="demo">Demo roles</button>
+          <button type="button" role="tab" id="tab-jwt-signin" class="gate-tab" aria-selected="false" data-gate-tab="jwt">Bearer JWT</button>
+        </div>
+
+        <div id="panel-demo-roles" class="gate-panel" role="tabpanel" aria-labelledby="tab-demo-roles">
+          <div id="gate-demo-notice" class="gate-notice" role="status" hidden></div>
+
+          <div class="clearance-list" role="radiogroup" aria-label="Select demo clearance role">
+            <button type="button" role="radio" class="clearance-card" data-gate-role="public" aria-checked="true" tabindex="0">
+              <div class="clearance-head">
+                <span class="clearance-name">
+                  <span class="clearance-dot" data-role="public" aria-hidden="true"></span>
+                  Public
+                </span>
+                <span class="clearance-count" data-count-role="public">7 active docs</span>
+              </div>
+              <p class="clearance-desc">Policies, service SLAs, and public product guides.</p>
+              <div class="clearance-meta">
+                <code class="scope-pill" data-role="public">public</code>
+                <span class="clearance-check" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20 6 9 17l-5-5"></path>
+                  </svg>
+                </span>
+              </div>
+            </button>
+
+            <button type="button" role="radio" class="clearance-card" data-gate-role="engineering" aria-checked="false" tabindex="-1">
+              <div class="clearance-head">
+                <span class="clearance-name">
+                  <span class="clearance-dot" data-role="engineering" aria-hidden="true"></span>
+                  Engineering
+                </span>
+                <span class="clearance-count" data-count-role="engineering">13 active docs</span>
+              </div>
+              <p class="clearance-desc">Adds incident runbooks, error codes, and architecture specs.</p>
+              <div class="clearance-meta">
+                <code class="scope-pill" data-role="engineering">public, engineering</code>
+                <span class="clearance-check" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20 6 9 17l-5-5"></path>
+                  </svg>
+                </span>
+              </div>
+            </button>
+
+            <button type="button" role="radio" class="clearance-card" data-gate-role="admin" aria-checked="false" tabindex="-1">
+              <div class="clearance-head">
+                <span class="clearance-name">
+                  <span class="clearance-dot" data-role="admin" aria-hidden="true"></span>
+                  Admin
+                </span>
+                <span class="clearance-count" data-count-role="admin">18 active docs</span>
+              </div>
+              <p class="clearance-desc">Full tenant scope including salary bands, finance, and legal.</p>
+              <div class="clearance-meta">
+                <code class="scope-pill" data-role="admin">public, engineering, admin</code>
+                <span class="clearance-check" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20 6 9 17l-5-5"></path>
+                  </svg>
+                </span>
+              </div>
+            </button>
+          </div>
+
+          <div class="gate-actions">
+            <button type="button" id="gate-enter-btn" class="primary-btn gate-enter-btn">Enter workspace as Public</button>
+            <button type="button" id="gate-trap-btn" class="secondary-btn">Test RBAC trap</button>
+          </div>
+        </div>
+
+        <div id="panel-jwt-signin" class="gate-panel" role="tabpanel" aria-labelledby="tab-jwt-signin" hidden>
+          <form id="gate-jwt-form" class="gate-jwt-form">
+            <div class="gate-jwt-field">
+              <label for="gate-jwt-input" class="field-label">Signed HS256 Bearer JWT</label>
+              <p class="gate-jwt-hint">Stored in memory only. Claims map directly to PostgreSQL session-local RLS settings.</p>
+              <textarea id="gate-jwt-input" rows="5" placeholder="Paste eyJhbGciOiJIUzI1NiIs..." required></textarea>
+            </div>
+            <div id="gate-jwt-error" class="error-banner" role="alert" hidden></div>
+            <button type="submit" id="gate-jwt-submit" class="primary-btn gate-enter-btn">Verify token and enter</button>
+          </form>
+        </div>
       </div>
 
-      <div class="scenarios" aria-label="Example scenarios">
-        <button type="button" class="scenario-btn" data-prompt="What is the Senior Software Engineer L5 salary band?">
-          <span class="scenario-title">RBAC trap</span>
-          <span class="scenario-desc">Query admin compensation bands as current role</span>
-        </button>
-        <button type="button" class="scenario-btn" data-prompt="What is the standard customer refund window and processing time?">
-          <span class="scenario-title">Version v1 to v2</span>
-          <span class="scenario-desc">Verify superseded 30-day policy is excluded</span>
-        </button>
-        <button type="button" class="scenario-btn" data-prompt="How do I mitigate alert ERR-4092 in the payments queue?">
-          <span class="scenario-title">Exact code ERR-4092</span>
-          <span class="scenario-desc">Test hybrid lexical and semantic retrieval</span>
-        </button>
-        <button type="button" class="scenario-btn" data-prompt="What is the orbital period of Saturn's moon Titan?">
-          <span class="scenario-title">Out-of-scope abstention</span>
-          <span class="scenario-desc">Trigger low-confidence reranker gate</span>
-        </button>
-      </div>
-
-      <form id="query-form" class="query-form">
-        <label for="query-input" class="field-label">Question</label>
-        <textarea
-          id="query-input"
-          name="query"
-          rows="3"
-          maxlength="2000"
-          required
-          placeholder="Ask about NovaCloud policies, runbooks, or specs…"
-        ></textarea>
-
-        <div class="form-controls">
-          <div class="select-group">
-            <label for="mode-select">Retrieval mode</label>
-            <select id="mode-select" name="mode">
-              <option value="hybrid_rerank" selected>Hybrid + ONNX rerank</option>
-              <option value="hybrid">Hybrid RRF only</option>
-              <option value="vector">Vector (pgvector)</option>
-              <option value="fts">Lexical (PG FTS)</option>
-            </select>
+      <section class="gate-stage" aria-label="Interactive Row-Level Security layer preview">
+        <div id="iso-stage" class="iso-stage" data-preview-role="public">
+          <div class="iso-stage-header">
+            <span class="iso-engine-label">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <ellipse cx="12" cy="5" rx="8" ry="3"></ellipse>
+                <path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"></path>
+                <path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"></path>
+              </svg>
+              PostgreSQL 16 · FORCE RLS
+            </span>
+            <span id="iso-status-chip" class="iso-status-chip">7 of 18 active docs</span>
           </div>
 
-          <div class="select-group">
-            <label for="topk-select">Top K</label>
-            <select id="topk-select" name="top_k">
-              <option value="3">3</option>
-              <option value="5" selected>5</option>
-              <option value="8">8</option>
-            </select>
+          <div class="iso-viewport">
+            <div id="iso-stack" class="iso-stack">
+              <div class="iso-base-shadow" aria-hidden="true"></div>
+              <div class="iso-axis" aria-hidden="true">
+                <span class="iso-axis-node" data-node="public"></span>
+                <span class="iso-axis-node" data-node="engineering"></span>
+                <span class="iso-axis-node" data-node="admin"></span>
+              </div>
+
+              <button type="button" class="iso-layer" data-layer="admin" data-state="locked" aria-label="Preview Admin clearance layer — 5 confidential documents">
+                <span class="iso-plate">
+                  <span class="iso-plate-meta">
+                    <span class="iso-layer-scope">salary · finance · legal</span>
+                    <span class="iso-plate-delta">+5 confidential</span>
+                  </span>
+                  <span class="iso-rows" aria-hidden="true">
+                    <span class="iso-row iso-row-lg"></span>
+                    <span class="iso-row iso-row-md"></span>
+                  </span>
+                  <span class="iso-plate-foot">
+                    <span class="iso-plate-title">
+                      <span class="iso-lock-badge" aria-hidden="true">
+                        <svg class="iso-icon-lock" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                          <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+                          <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+                        </svg>
+                        <svg class="iso-icon-unlock" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                          <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+                          <path d="M8 11V7a4 4 0 0 1 7.3-2.2"></path>
+                        </svg>
+                      </span>
+                      Admin
+                    </span>
+                    <span class="iso-layer-state">Blocked by RLS</span>
+                  </span>
+                </span>
+              </button>
+
+              <button type="button" class="iso-layer" data-layer="engineering" data-state="locked" aria-label="Preview Engineering clearance layer — 6 engineering documents">
+                <span class="iso-plate">
+                  <span class="iso-plate-meta">
+                    <span class="iso-layer-scope">runbooks · err-codes · specs</span>
+                    <span class="iso-plate-delta">+6 runbooks</span>
+                  </span>
+                  <span class="iso-rows" aria-hidden="true">
+                    <span class="iso-row iso-row-md"></span>
+                    <span class="iso-row iso-row-lg"></span>
+                  </span>
+                  <span class="iso-plate-foot">
+                    <span class="iso-plate-title">
+                      <span class="iso-lock-badge" aria-hidden="true">
+                        <svg class="iso-icon-lock" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                          <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+                          <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+                        </svg>
+                        <svg class="iso-icon-unlock" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                          <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+                          <path d="M8 11V7a4 4 0 0 1 7.3-2.2"></path>
+                        </svg>
+                      </span>
+                      Engineering
+                    </span>
+                    <span class="iso-layer-state">Blocked by RLS</span>
+                  </span>
+                </span>
+              </button>
+
+              <button type="button" class="iso-layer" data-layer="public" data-state="unlocked" aria-label="Preview Public clearance layer — 7 public documents">
+                <span class="iso-plate">
+                  <span class="iso-plate-meta">
+                    <span class="iso-layer-scope">policies · slas · guides</span>
+                    <span class="iso-plate-delta">7 public</span>
+                  </span>
+                  <span class="iso-rows" aria-hidden="true">
+                    <span class="iso-row iso-row-lg"></span>
+                    <span class="iso-row iso-row-md"></span>
+                  </span>
+                  <span class="iso-plate-foot">
+                    <span class="iso-plate-title">
+                      <span class="iso-lock-badge" aria-hidden="true">
+                        <svg class="iso-icon-lock" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                          <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+                          <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+                        </svg>
+                        <svg class="iso-icon-unlock" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                          <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+                          <path d="M8 11V7a4 4 0 0 1 7.3-2.2"></path>
+                        </svg>
+                      </span>
+                      Public
+                    </span>
+                    <span class="iso-layer-state">Unlocked</span>
+                  </span>
+                </span>
+              </button>
+            </div>
           </div>
 
-          <div class="submit-group">
-            <button type="submit" id="run-btn" class="primary-btn">Run query</button>
-            <button type="button" id="stop-btn" class="secondary-btn" hidden>Stop</button>
+          <div class="gate-sql-bar">
+            <code class="gate-sql-code">SET LOCAL app.current_roles = <span id="gate-sql-roles">'public'</span>;</code>
+            <span id="gate-sql-summary" class="gate-sql-summary">7 / 18 active docs visible · 11 filtered by DB</span>
           </div>
         </div>
-      </form>
-
-      <div id="error-banner" class="error-banner" role="alert" hidden></div>
-
-      <article id="answer-card" class="answer-card" aria-labelledby="answer-heading">
-        <div class="answer-head">
-          <h3 id="answer-heading">Answer</h3>
-          <span id="stream-badge" class="stream-badge" hidden>Streaming</span>
-        </div>
-
-        <div id="abstain-banner" class="abstain-banner" hidden>
-          <strong class="abstain-title">Abstained — insufficient authorized evidence</strong>
-          <p id="abstain-reason" class="abstain-reason"></p>
-        </div>
-
-        <div id="answer-body" class="answer-body">
-          <p class="empty-hint">Select a scenario above or enter a question to inspect how PostgreSQL Row-Level Security, atomic versioning, and ONNX reranking shape the answer.</p>
-        </div>
-
-        <footer id="trace-footer" class="trace-footer" hidden>
-          <span class="trace-item">Trace: <code id="trace-id">—</code></span>
-          <span class="trace-item">Provider: <code id="provider-used">—</code></span>
-          <span class="trace-item" id="citation-check">Citations: —</span>
-        </footer>
-      </article>
+      </section>
     </section>
 
-    <aside class="inspector-pane" aria-label="Retrieval inspector">
-      <div class="pane-head">
-        <h2>Retrieval inspector</h2>
-        <span class="pane-meta" id="candidate-summary">No run yet</span>
+    <div id="workspace-shell" class="workspace-shell" hidden>
+      <div class="rls-strip" id="rls-strip">
+        <span class="rls-strip-label">Database security boundary</span>
+        <span class="rls-scope-value" id="rls-scope-text">Tenant demo: public</span>
+        <span class="rls-mode-note" id="mode-note">Initializing session</span>
       </div>
 
-      <div id="latency-panel" class="latency-panel" hidden>
-        <div class="latency-head">
-          <span>Stage latency</span>
-          <strong id="latency-total">0 ms</strong>
-        </div>
-        <div class="latency-bar" aria-hidden="true">
-          <span class="seg seg-embed" id="bar-embed"></span>
-          <span class="seg seg-search" id="bar-search"></span>
-          <span class="seg seg-rerank" id="bar-rerank"></span>
-          <span class="seg seg-llm" id="bar-llm"></span>
-        </div>
-        <dl class="latency-legend">
-          <div><dt><span class="swatch seg-embed" aria-hidden="true"></span>Embed</dt><dd id="lat-embed">0 ms</dd></div>
-          <div><dt><span class="swatch seg-search" aria-hidden="true"></span>Search</dt><dd id="lat-search">0 ms</dd></div>
-          <div><dt><span class="swatch seg-rerank" aria-hidden="true"></span>Rerank</dt><dd id="lat-rerank">0 ms</dd></div>
-          <div><dt><span class="swatch seg-llm" aria-hidden="true"></span>LLM</dt><dd id="lat-llm">0 ms</dd></div>
-        </dl>
-      </div>
+      <div class="workspace">
+        <section class="query-pane" aria-labelledby="query-heading">
+          <div class="pane-head">
+            <h2 id="query-heading" tabindex="-1">Grounded query</h2>
+            <span class="pane-meta" id="active-role-badge" data-role="public">role: public</span>
+          </div>
 
-      <ol id="candidate-list" class="candidate-list">
-        <li class="empty-inspector">
-          Retrieved chunks, per-stage ranks (Vector, PG FTS, RRF), and reranker probabilities appear here after running a query.
-        </li>
-      </ol>
-    </aside>
+          <div class="scenarios" aria-label="Example scenarios">
+            <button type="button" class="scenario-btn" data-prompt="What is the Senior Software Engineer L5 salary band?">
+              <span class="scenario-title">RBAC trap</span>
+              <span class="scenario-desc">Query admin compensation bands as current role</span>
+            </button>
+            <button type="button" class="scenario-btn" data-prompt="What is the standard customer refund window and processing time?">
+              <span class="scenario-title">Version v1 to v2</span>
+              <span class="scenario-desc">Verify superseded 30-day policy is excluded</span>
+            </button>
+            <button type="button" class="scenario-btn" data-prompt="How do I mitigate alert ERR-4092 in the payments queue?">
+              <span class="scenario-title">Exact code ERR-4092</span>
+              <span class="scenario-desc">Test hybrid lexical and semantic retrieval</span>
+            </button>
+            <button type="button" class="scenario-btn" data-prompt="What is the orbital period of Saturn's moon Titan?">
+              <span class="scenario-title">Out-of-scope abstention</span>
+              <span class="scenario-desc">Trigger low-confidence reranker gate</span>
+            </button>
+          </div>
+
+          <form id="query-form" class="query-form">
+            <label for="query-input" class="field-label">Question</label>
+            <textarea
+              id="query-input"
+              name="query"
+              rows="3"
+              maxlength="2000"
+              required
+              placeholder="Ask about NovaCloud policies, runbooks, or specs…"
+            ></textarea>
+
+            <div class="form-controls">
+              <div class="select-group">
+                <label for="mode-select">Retrieval mode</label>
+                <select id="mode-select" name="mode">
+                  <option value="hybrid_rerank" selected>Hybrid + ONNX rerank</option>
+                  <option value="hybrid">Hybrid RRF only</option>
+                  <option value="vector">Vector (pgvector)</option>
+                  <option value="fts">Lexical (PG FTS)</option>
+                </select>
+              </div>
+
+              <div class="select-group">
+                <label for="topk-select">Top K</label>
+                <select id="topk-select" name="top_k">
+                  <option value="3">3</option>
+                  <option value="5" selected>5</option>
+                  <option value="8">8</option>
+                </select>
+              </div>
+
+              <div class="submit-group">
+                <button type="submit" id="run-btn" class="primary-btn">Run query</button>
+                <button type="button" id="stop-btn" class="secondary-btn" hidden>Stop</button>
+              </div>
+            </div>
+          </form>
+
+          <div id="error-banner" class="error-banner" role="alert" hidden></div>
+
+          <article id="answer-card" class="answer-card" aria-labelledby="answer-heading">
+            <div class="answer-head">
+              <h3 id="answer-heading">Answer</h3>
+              <span id="stream-badge" class="stream-badge" hidden>Streaming</span>
+            </div>
+
+            <div id="abstain-banner" class="abstain-banner" hidden>
+              <strong class="abstain-title">Abstained — insufficient authorized evidence</strong>
+              <p id="abstain-reason" class="abstain-reason"></p>
+            </div>
+
+            <div id="answer-body" class="answer-body">
+              <p class="empty-hint">Select a scenario above or enter a question to inspect how PostgreSQL Row-Level Security, atomic versioning, and ONNX reranking shape the answer.</p>
+            </div>
+
+            <footer id="trace-footer" class="trace-footer" hidden>
+              <span class="trace-item">Trace: <code id="trace-id">—</code></span>
+              <span class="trace-item">Provider: <code id="provider-used">—</code></span>
+              <span class="trace-item" id="citation-check">Citations: —</span>
+            </footer>
+          </article>
+        </section>
+
+        <aside class="inspector-pane" aria-label="Retrieval inspector">
+          <div class="pane-head">
+            <h2>Retrieval inspector</h2>
+            <span class="pane-meta" id="candidate-summary">No run yet</span>
+          </div>
+
+          <div id="latency-panel" class="latency-panel" hidden>
+            <div class="latency-head">
+              <span>Stage latency</span>
+              <strong id="latency-total">0 ms</strong>
+            </div>
+            <div class="latency-bar" aria-hidden="true">
+              <span class="seg seg-embed" id="bar-embed"></span>
+              <span class="seg seg-search" id="bar-search"></span>
+              <span class="seg seg-rerank" id="bar-rerank"></span>
+              <span class="seg seg-llm" id="bar-llm"></span>
+            </div>
+            <dl class="latency-legend">
+              <div><dt><span class="swatch seg-embed" aria-hidden="true"></span>Embed</dt><dd id="lat-embed">0 ms</dd></div>
+              <div><dt><span class="swatch seg-search" aria-hidden="true"></span>Search</dt><dd id="lat-search">0 ms</dd></div>
+              <div><dt><span class="swatch seg-rerank" aria-hidden="true"></span>Rerank</dt><dd id="lat-rerank">0 ms</dd></div>
+              <div><dt><span class="swatch seg-llm" aria-hidden="true"></span>LLM</dt><dd id="lat-llm">0 ms</dd></div>
+            </dl>
+          </div>
+
+          <ol id="candidate-list" class="candidate-list">
+            <li class="empty-inspector">
+              Retrieved chunks, per-stage ranks (Vector, PG FTS, RRF), and reranker probabilities appear here after running a query.
+            </li>
+          </ol>
+        </aside>
+      </div>
+    </div>
   </main>
 
   <dialog id="corpus-dialog" class="modal-dialog" aria-labelledby="corpus-dialog-title">

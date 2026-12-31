@@ -1,13 +1,29 @@
+const ROLE_ORDER = ["public", "engineering", "admin"];
+
+const ROLE_LABELS = {
+  public: "Public",
+  engineering: "Engineering",
+  admin: "Admin",
+};
+
 const ROLE_SCOPES = {
   public: ["public"],
   engineering: ["public", "engineering"],
   admin: ["public", "engineering", "admin"],
 };
 
+const RBAC_TRAP_PROMPT = "What is the Senior Software Engineer L5 salary band?";
+
 const state = {
+  view: "gate",
+  selectedGateRole: "public",
+  previewRole: null,
   role: "public",
   tenantId: "demo",
   demoMode: false,
+  demoModeNote: "Read-only demo JWT session",
+  loadedCorpusToken: null,
+  roleDocCounts: { public: 7, engineering: 13, admin: 18 },
   tokens: { public: null, engineering: null, admin: null },
   manualToken: null,
   hasResult: false,
@@ -21,7 +37,34 @@ const state = {
   corpus: [],
 };
 
+let demoTokensPromise = null;
+
 const els = {
+  accessGate: document.getElementById("access-gate"),
+  workspaceShell: document.getElementById("workspace-shell"),
+  gateHeading: document.getElementById("gate-heading"),
+  queryHeading: document.getElementById("query-heading"),
+  gateTabs: Array.from(document.querySelectorAll(".gate-tab")),
+  tabDemo: document.getElementById("tab-demo-roles"),
+  tabJwt: document.getElementById("tab-jwt-signin"),
+  panelDemo: document.getElementById("panel-demo-roles"),
+  panelJwt: document.getElementById("panel-jwt-signin"),
+  gateDemoNotice: document.getElementById("gate-demo-notice"),
+  clearanceCards: Array.from(document.querySelectorAll(".clearance-card")),
+  gateEnterBtn: document.getElementById("gate-enter-btn"),
+  gateTrapBtn: document.getElementById("gate-trap-btn"),
+  gateJwtForm: document.getElementById("gate-jwt-form"),
+  gateJwtInput: document.getElementById("gate-jwt-input"),
+  gateJwtError: document.getElementById("gate-jwt-error"),
+  gateJwtSubmit: document.getElementById("gate-jwt-submit"),
+  gateReturnBtn: document.getElementById("gate-return-btn"),
+  gateStage: document.querySelector(".gate-stage"),
+  isoStage: document.getElementById("iso-stage"),
+  isoStack: document.getElementById("iso-stack"),
+  isoLayers: Array.from(document.querySelectorAll(".iso-layer")),
+  isoStatusChip: document.getElementById("iso-status-chip"),
+  gateSqlRoles: document.getElementById("gate-sql-roles"),
+  gateSqlSummary: document.getElementById("gate-sql-summary"),
   roleButtons: Array.from(document.querySelectorAll(".role-btn")),
   corpusBtn: document.getElementById("corpus-btn"),
   corpusCount: document.getElementById("corpus-count"),
@@ -103,6 +146,16 @@ function showError(message) {
   els.errorBanner.hidden = false;
 }
 
+function showGateJwtError(message) {
+  if (!message) {
+    els.gateJwtError.hidden = true;
+    els.gateJwtError.textContent = "";
+    return;
+  }
+  els.gateJwtError.textContent = message;
+  els.gateJwtError.hidden = false;
+}
+
 function getActiveToken() {
   if (state.manualToken) {
     return state.manualToken;
@@ -123,6 +176,34 @@ function formatScore(value, digits = 3) {
     return "—";
   }
   return Number(value).toFixed(digits);
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function safeSessionGet(key) {
+  try {
+    return window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSessionSet(key, value) {
+  try {
+    window.sessionStorage.setItem(key, value);
+  } catch {
+    // Ignore storage restriction errors in private contexts.
+  }
+}
+
+function safeSessionRemove(key) {
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage restriction errors in private contexts.
+  }
 }
 
 /* ---------- Two-state Dark / Light Theme Toggle (Modern Web Guidance) ---------- */
@@ -172,6 +253,203 @@ function initThemeToggle() {
   });
 }
 
+/* ---------- 2.5D Access Clearance Gate & View Transitions ---------- */
+
+function getTotalActiveDocs() {
+  return Math.max(
+    state.roleDocCounts.public,
+    state.roleDocCounts.engineering,
+    state.roleDocCounts.admin,
+  );
+}
+
+function updateGateCountLabels() {
+  for (const role of ROLE_ORDER) {
+    const label = document.querySelector(`[data-count-role="${role}"]`);
+    if (label) {
+      label.textContent = `${state.roleDocCounts[role]} active docs`;
+    }
+  }
+}
+
+function renderIsoStage(role) {
+  const activeRole = ROLE_ORDER.includes(role) ? role : "public";
+  const allowedLevels = ROLE_SCOPES[activeRole] || ["public"];
+  const totalDocs = getTotalActiveDocs();
+  const visibleDocs = state.roleDocCounts[activeRole] ?? totalDocs;
+  const hiddenDocs = Math.max(0, totalDocs - visibleDocs);
+
+  els.isoStage.dataset.previewRole = activeRole;
+
+  for (const layerEl of els.isoLayers) {
+    const layerRole = layerEl.dataset.layer || "";
+    const unlocked = allowedLevels.includes(layerRole);
+    layerEl.dataset.state = unlocked ? "unlocked" : "locked";
+    const stateLabel = layerEl.querySelector(".iso-layer-state");
+    if (stateLabel) {
+      stateLabel.textContent = unlocked ? "Unlocked" : "Blocked by RLS";
+    }
+  }
+
+  els.isoStatusChip.textContent = `${visibleDocs} of ${totalDocs} active docs`;
+  els.gateSqlRoles.textContent = `'${allowedLevels.join(",")}'`;
+  els.gateSqlSummary.textContent =
+    hiddenDocs > 0
+      ? `${visibleDocs} / ${totalDocs} active docs visible · ${hiddenDocs} filtered by DB`
+      : `${visibleDocs} / ${totalDocs} active docs visible · full tenant access`;
+}
+
+function selectGateRole(role, { updatePreview = true } = {}) {
+  const nextRole = ROLE_ORDER.includes(role) ? role : "public";
+  state.selectedGateRole = nextRole;
+
+  for (const card of els.clearanceCards) {
+    const isSelected = card.dataset.gateRole === nextRole;
+    card.setAttribute("aria-checked", isSelected ? "true" : "false");
+    card.setAttribute("tabindex", isSelected ? "0" : "-1");
+  }
+
+  els.gateEnterBtn.textContent = `Enter workspace as ${ROLE_LABELS[nextRole]}`;
+  if (updatePreview) {
+    renderIsoStage(nextRole);
+  }
+}
+
+function switchGateTab(tabName) {
+  const isDemo = tabName === "demo";
+  els.tabDemo.setAttribute("aria-selected", isDemo ? "true" : "false");
+  els.tabJwt.setAttribute("aria-selected", isDemo ? "false" : "true");
+  els.panelDemo.hidden = !isDemo;
+  els.panelJwt.hidden = isDemo;
+}
+
+function applyViewDOM(nextView) {
+  state.view = nextView;
+  document.body.dataset.view = nextView;
+  const isGate = nextView === "gate";
+  els.accessGate.hidden = !isGate;
+  els.workspaceShell.hidden = isGate;
+}
+
+function setView(nextView, { animate = true, moveFocus = true, focusTarget = null } = {}) {
+  const targetFocus =
+    focusTarget || (nextView === "workspace" ? els.queryInput : els.gateHeading);
+
+  const runFocus = () => {
+    if (moveFocus && targetFocus && typeof targetFocus.focus === "function") {
+      targetFocus.focus({ preventScroll: true });
+    }
+  };
+
+  if (!animate || prefersReducedMotion() || typeof document.startViewTransition !== "function") {
+    applyViewDOM(nextView);
+    runFocus();
+    return;
+  }
+
+  const transition = document.startViewTransition(() => {
+    applyViewDOM(nextView);
+  });
+  transition.finished.finally(() => {
+    runFocus();
+  });
+}
+
+function initIsoPointerTilt() {
+  if (
+    !els.gateStage ||
+    !els.isoStack ||
+    prefersReducedMotion() ||
+    !window.matchMedia("(pointer: fine)").matches
+  ) {
+    return;
+  }
+
+  let rafId = null;
+  let targetX = 0;
+  let targetY = 0;
+
+  const commitTilt = () => {
+    rafId = null;
+    els.isoStack.style.setProperty("--tilt-x", `${targetX.toFixed(2)}deg`);
+    els.isoStack.style.setProperty("--tilt-y", `${targetY.toFixed(2)}deg`);
+  };
+
+  els.gateStage.addEventListener("pointerenter", () => {
+    if (!prefersReducedMotion()) {
+      els.isoStack.classList.add("is-tilting");
+    }
+  });
+
+  els.gateStage.addEventListener("pointermove", (event) => {
+    if (prefersReducedMotion()) {
+      return;
+    }
+    els.isoStack.classList.add("is-tilting");
+    const rect = els.gateStage.getBoundingClientRect();
+    if (!rect.width || !rect.height) {
+      return;
+    }
+    const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+    targetX = Math.max(-5, Math.min(5, nx * 5));
+    targetY = Math.max(-4, Math.min(4, -ny * 4));
+    if (rafId === null) {
+      rafId = window.requestAnimationFrame(commitTilt);
+    }
+  });
+
+  els.gateStage.addEventListener("pointerleave", () => {
+    els.isoStack.classList.remove("is-tilting");
+    targetX = 0;
+    targetY = 0;
+    if (rafId === null) {
+      rafId = window.requestAnimationFrame(commitTilt);
+    }
+  });
+}
+
+function syncRoleSwitcherAvailability() {
+  const locked = !state.demoMode || Boolean(state.manualToken);
+  for (const btn of els.roleButtons) {
+    btn.disabled = locked;
+  }
+}
+
+async function enterWorkspace({ role, runTrap = false } = {}) {
+  if (demoTokensPromise) {
+    els.gateEnterBtn.disabled = true;
+    els.gateTrapBtn.disabled = true;
+    try {
+      await demoTokensPromise;
+    } finally {
+      els.gateEnterBtn.disabled = !state.demoMode;
+      els.gateTrapBtn.disabled = !state.demoMode;
+    }
+  }
+  if (!state.demoMode) {
+    return;
+  }
+  const chosenRole = ROLE_ORDER.includes(role) ? role : state.selectedGateRole;
+  state.manualToken = null;
+  state.previewRole = null;
+  state.role = chosenRole;
+  els.modeNote.textContent = state.demoModeNote;
+  syncRoleSwitcherAvailability();
+  safeSessionSet("scoperag.entered", "1");
+  safeSessionSet("scoperag.role", chosenRole);
+  updateRoleUI();
+  setView("workspace");
+  announce(`Entered workspace with ${chosenRole} clearance.`);
+  if (state.loadedCorpusToken !== getActiveToken()) {
+    await fetchCorpus();
+  }
+  if (runTrap) {
+    els.queryInput.value = RBAC_TRAP_PROMPT;
+    await runQueryStream();
+  }
+}
+
 /* ---------- Header, Health & Role State ---------- */
 
 function updateRoleUI() {
@@ -209,8 +487,21 @@ async function fetchDemoTokens() {
       state.demoMode = false;
       els.authBtn.hidden = false;
       els.modeNote.textContent = "Demo mode disabled — provide a Bearer JWT";
-      for (const btn of els.roleButtons) {
-        btn.disabled = true;
+      syncRoleSwitcherAvailability();
+      for (const card of els.clearanceCards) {
+        card.disabled = true;
+      }
+      els.gateEnterBtn.disabled = true;
+      els.gateTrapBtn.disabled = true;
+      els.gateDemoNotice.textContent =
+        "Demo mode is disabled on this server. Sign in using a signed Bearer JWT.";
+      els.gateDemoNotice.hidden = false;
+      if (!state.manualToken) {
+        safeSessionRemove("scoperag.entered");
+        switchGateTab("jwt");
+        if (state.view !== "gate") {
+          setView("gate", { animate: false, moveFocus: false });
+        }
       }
       return;
     }
@@ -225,27 +516,37 @@ async function fetchDemoTokens() {
         state.tokens[item.role] = item.token;
       }
     }
-    els.modeNote.textContent = data.read_only
+    state.demoModeNote = data.read_only
       ? "Read-only demo JWT session"
       : "Interactive demo JWT session";
+    if (!state.manualToken) {
+      els.modeNote.textContent = state.demoModeNote;
+    }
+    syncRoleSwitcherAvailability();
     updateRoleUI();
-    await fetchCorpus();
+    if (state.view === "workspace") {
+      await fetchCorpus();
+    }
   } catch (err) {
     showError(err instanceof Error ? err.message : "Failed to initialize demo session.");
+  } finally {
+    demoTokensPromise = null;
   }
 }
 
 async function fetchCorpus(allowRetry = true) {
   const token = getActiveToken();
   if (!token) {
+    state.loadedCorpusToken = null;
     els.corpusCount.textContent = "—";
-    return;
+    return false;
   }
   try {
     const res = await fetch("/v1/documents?include_superseded=true", {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (res.status === 401 && allowRetry && state.demoMode && !state.manualToken) {
+      state.loadedCorpusToken = null;
       await fetchDemoTokens();
       return fetchCorpus(false);
     }
@@ -253,17 +554,26 @@ async function fetchCorpus(allowRetry = true) {
       throw new Error(`Failed to load authorized corpus (HTTP ${res.status}).`);
     }
     const data = await res.json();
+    state.loadedCorpusToken = token;
     state.corpus = Array.isArray(data.documents) ? data.documents : [];
     state.tenantId = data.tenant_id || state.tenantId;
+    if (data.role && ROLE_ORDER.includes(data.role) && typeof data.active_count === "number") {
+      state.roleDocCounts[data.role] = data.active_count;
+      updateGateCountLabels();
+      renderIsoStage(state.previewRole || state.selectedGateRole);
+    }
     els.corpusCount.textContent = String(data.active_count ?? 0);
     els.corpusDialogSubtitle.textContent =
       `Showing ${data.active_count ?? 0} active and ${data.total_count ?? 0} total versions ` +
       `visible to role "${data.role}" under PostgreSQL RLS.`;
     renderCorpusTable(state.corpus);
     updateRoleUI();
+    return true;
   } catch (err) {
+    state.loadedCorpusToken = null;
     els.corpusCount.textContent = "!";
     showError(err instanceof Error ? err.message : "Could not load document catalog.");
+    return false;
   }
 }
 
@@ -641,11 +951,182 @@ function handleSseBlock(block) {
 
 /* ---------- Event Wiring ---------- */
 
+function wireGateEvents() {
+  for (const tab of els.gateTabs) {
+    tab.addEventListener("click", () => {
+      switchGateTab(tab.dataset.gateTab || "demo");
+    });
+
+    tab.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+        return;
+      }
+      event.preventDefault();
+      const idx = els.gateTabs.indexOf(tab);
+      const nextIdx =
+        event.key === "ArrowRight"
+          ? (idx + 1) % els.gateTabs.length
+          : (idx - 1 + els.gateTabs.length) % els.gateTabs.length;
+      const nextTab = els.gateTabs[nextIdx];
+      switchGateTab(nextTab.dataset.gateTab || "demo");
+      nextTab.focus();
+    });
+  }
+
+  for (const card of els.clearanceCards) {
+    card.addEventListener("click", () => {
+      const role = card.dataset.gateRole;
+      if (role) {
+        selectGateRole(role);
+      }
+    });
+
+    card.addEventListener("pointerenter", () => {
+      const role = card.dataset.gateRole;
+      if (role && !card.disabled) {
+        state.previewRole = role;
+        renderIsoStage(role);
+      }
+    });
+
+    card.addEventListener("pointerleave", () => {
+      state.previewRole = null;
+      renderIsoStage(state.selectedGateRole);
+    });
+
+    card.addEventListener("keydown", (event) => {
+      if (
+        event.key !== "ArrowDown" &&
+        event.key !== "ArrowRight" &&
+        event.key !== "ArrowUp" &&
+        event.key !== "ArrowLeft"
+      ) {
+        return;
+      }
+      event.preventDefault();
+      const currentIdx = ROLE_ORDER.indexOf(card.dataset.gateRole || "public");
+      const delta = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1;
+      const nextRole = ROLE_ORDER[(currentIdx + delta + ROLE_ORDER.length) % ROLE_ORDER.length];
+      selectGateRole(nextRole);
+      const nextCard = els.clearanceCards.find((item) => item.dataset.gateRole === nextRole);
+      if (nextCard) {
+        nextCard.focus();
+      }
+    });
+  }
+
+  for (const layerEl of els.isoLayers) {
+    layerEl.addEventListener("click", () => {
+      const layerRole = layerEl.dataset.layer;
+      if (layerRole && state.demoMode) {
+        selectGateRole(layerRole);
+        announce(`Selected ${layerRole} clearance layer.`);
+      } else if (layerRole) {
+        state.previewRole = layerRole;
+        renderIsoStage(layerRole);
+      }
+    });
+
+    layerEl.addEventListener("pointerenter", () => {
+      const layerRole = layerEl.dataset.layer;
+      if (layerRole) {
+        state.previewRole = layerRole;
+        renderIsoStage(layerRole);
+      }
+    });
+
+    layerEl.addEventListener("pointerleave", () => {
+      state.previewRole = null;
+      renderIsoStage(state.selectedGateRole);
+    });
+  }
+
+  els.gateEnterBtn.addEventListener("click", () => {
+    enterWorkspace({ role: state.selectedGateRole });
+  });
+
+  els.gateTrapBtn.addEventListener("click", () => {
+    enterWorkspace({ role: state.selectedGateRole, runTrap: true });
+  });
+
+  els.gateReturnBtn.addEventListener("click", () => {
+    if (state.abortController) {
+      state.abortController.abort();
+    }
+    state.previewRole = null;
+    safeSessionRemove("scoperag.entered");
+    selectGateRole(state.role);
+    setView("gate");
+    announce("Returned to access clearance gate.");
+  });
+
+  els.gateJwtForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const token = els.gateJwtInput.value.trim();
+    if (!token) {
+      return;
+    }
+    showGateJwtError("");
+    els.gateJwtSubmit.disabled = true;
+    try {
+      const res = await fetch("/v1/documents?include_superseded=true", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        let detail = `Token rejected (HTTP ${res.status}).`;
+        try {
+          const body = await res.json();
+          if (body.detail) {
+            detail = String(body.detail);
+          }
+        } catch {
+          // Keep default error message.
+        }
+        throw new Error(detail);
+      }
+      const data = await res.json();
+      state.manualToken = token;
+      state.loadedCorpusToken = token;
+      state.previewRole = null;
+      state.tenantId = data.tenant_id || state.tenantId;
+      state.role = ROLE_ORDER.includes(data.role) ? data.role : "public";
+      state.corpus = Array.isArray(data.documents) ? data.documents : [];
+      if (typeof data.active_count === "number") {
+        state.roleDocCounts[state.role] = data.active_count;
+        updateGateCountLabels();
+      }
+      els.corpusCount.textContent = String(data.active_count ?? 0);
+      els.corpusDialogSubtitle.textContent =
+        `Showing ${data.active_count ?? 0} active and ${data.total_count ?? 0} total versions ` +
+        `visible to role "${data.role}" under PostgreSQL RLS.`;
+      renderCorpusTable(state.corpus);
+      els.modeNote.textContent = "Using verified Bearer JWT (memory only)";
+      safeSessionRemove("scoperag.entered");
+      safeSessionSet("scoperag.role", state.role);
+      syncRoleSwitcherAvailability();
+      updateRoleUI();
+      setView("workspace");
+      announce(`Authenticated as ${state.role}.`);
+    } catch (err) {
+      state.manualToken = null;
+      showGateJwtError(err instanceof Error ? err.message : "Could not verify token.");
+    } finally {
+      els.gateJwtSubmit.disabled = false;
+    }
+  });
+
+  initIsoPointerTilt();
+}
+
 function wireEvents() {
   initThemeToggle();
+  wireGateEvents();
 
   for (const btn of els.roleButtons) {
     btn.addEventListener("click", async () => {
+      if (!state.demoMode || state.manualToken) {
+        return;
+      }
       const nextRole = btn.dataset.role;
       if (!nextRole || nextRole === state.role) {
         return;
@@ -655,7 +1136,10 @@ function wireEvents() {
         state.abortController.abort();
       }
       state.role = nextRole;
+      state.selectedGateRole = nextRole;
+      safeSessionSet("scoperag.role", nextRole);
       updateRoleUI();
+      selectGateRole(nextRole);
       announce(`Switched role to ${nextRole}.`);
       await fetchCorpus();
       if ((state.hasResult || wasStreaming) && els.queryInput.value.trim()) {
@@ -707,6 +1191,8 @@ function wireEvents() {
       return;
     }
     state.manualToken = token;
+    state.loadedCorpusToken = null;
+    syncRoleSwitcherAvailability();
     els.authDialog.close();
     els.modeNote.textContent = "Using manual Bearer JWT (memory only)";
     await fetchCorpus();
@@ -714,9 +1200,26 @@ function wireEvents() {
 }
 
 async function init() {
+  const params = new URLSearchParams(window.location.search);
+  const forceGate = params.get("gate") === "1";
+  const savedRole = safeSessionGet("scoperag.role");
+  const initialRole = ROLE_ORDER.includes(savedRole) ? savedRole : "public";
+  const shouldResumeWorkspace = !forceGate && safeSessionGet("scoperag.entered") === "1";
+
+  state.role = initialRole;
+  selectGateRole(initialRole);
+  updateGateCountLabels();
   wireEvents();
   updateRoleUI();
-  await Promise.all([fetchHealth(), fetchDemoTokens()]);
+
+  if (shouldResumeWorkspace) {
+    setView("workspace", { animate: false, moveFocus: false });
+  } else {
+    setView("gate", { animate: false, moveFocus: false });
+  }
+
+  demoTokensPromise = fetchDemoTokens();
+  await Promise.all([fetchHealth(), demoTokensPromise]);
 }
 
 init();

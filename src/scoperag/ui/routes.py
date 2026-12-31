@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 from importlib import resources
 
@@ -20,6 +21,10 @@ _STATIC_ASSETS: dict[str, str] = {
 
 def _read_static_bytes(asset_name: str) -> bytes:
     return resources.files("scoperag.ui.static").joinpath(asset_name).read_bytes()
+
+
+def _asset_version(asset_name: str) -> str:
+    return hashlib.sha256(_read_static_bytes(asset_name)).hexdigest()[:8]
 
 
 def _build_csp(nonce: str) -> str:
@@ -45,7 +50,12 @@ async def serve_index() -> HTMLResponse:
     """Serve the single-page split-pane UI with a fresh per-request CSP nonce."""
     nonce = secrets.token_urlsafe(16)
     template = _read_static_bytes("index.html").decode("utf-8")
-    rendered = template.replace(_NONCE_PLACEHOLDER, nonce)
+    rendered = (
+        template.replace(_NONCE_PLACEHOLDER, nonce)
+        .replace("__CSS_VER__", _asset_version("styles.css"))
+        .replace("__JS_VER__", _asset_version("app.js"))
+        .replace("__ICON_VER__", _asset_version("favicon.svg"))
+    )
     headers = {
         "Content-Security-Policy": _build_csp(nonce),
         "X-Frame-Options": "DENY",
